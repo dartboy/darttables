@@ -1,0 +1,145 @@
+.formula-row {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: stretch;
+  background: var(--card);
+  border: var(--divider);
+  border-bottom: 0;
+  margin-bottom: calc(-1 * var(--gap-page));
+}
+.formula-row strong {
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 0 6px;
+  background: var(--inset);
+  border-right: var(--divider);
+  font-size: var(--size-small);
+}
+.formula-symbol {
+  align-self: center;
+  padding-left: 10px;
+  color: color-mix(in srgb, var(--muted) 88%, black);
+  font:
+    italic 400 17px/1 Georgia,
+    serif;
+  cursor: text;
+  user-select: none;
+}
+.formula-row .formula-bar {
+  flex: 1 1 120px;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 6px 10px;
+  outline-offset: -2px;
+  outline-color: var(--accent);
+}
+.formula-row small {
+  align-self: center;
+  padding: 4px 10px;
+  color: var(--muted);
+}
+.paper-cells {
+  position: relative;
+}
+.paper {
+  flex: 1;
+  min-height: 180px;
+  user-select: none;
+  outline-color: var(--accent);
+}
+.paper .datum,
+.paper .heading {
+  position: absolute;
+  overflow: hidden;
+  white-space: pre;
+  padding: 2px 5px;
+  border-right: var(--divider);
+  border-bottom: var(--divider);
+  background: var(--card);
+}
+.paper .heading {
+  background: var(--inset);
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--size-small);
+}
+.paper .stale {
+  outline: 2px dashed var(--danger);
+  outline-offset: -2px;
+}
+.paper .datum {
+  display: flex;
+  line-height: 1.15;
+  align-items: flex-end;
+  padding: 1px 4px;
+}
+.paper .datum span {
+  flex: none;
+  overflow: hidden;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.paper.original-colors .datum {
+  background: white;
+  color: #111;
+}
+.paper .datum.spill {
+  overflow: visible;
+}
+.paper .datum.spill span {
+  max-height: 100%;
+}
+.paper .heading {
+  padding: 2px 4px 2px 0;
+}
+.paper .filter-header {
+  gap: 0;
+  height: 100%;
+}
+.paper .filter-header button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 20px;
+}
+.paper .filter-header .column-label {
+  flex: 1;
+  min-width: 12px;
+}
+.paper .filter-header button:last-of-type {
+  margin-right: 0;
+  padding: 2px;
+}
+.paper .width-grip {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 6px;
+  cursor: col-resize;
+}
+.paper .width-grip:hover {
+  background: var(--accent);
+}
+.paper .heading.narrow .filter-header .column-label {
+  min-width: 0;
+}
+.paper .heading.narrow .filter-header button:last-of-type {
+  padding: 0;
+}
+.paper .heading.narrow svg {
+  width: 11px;
+}
+.paper-cells .pinned-layer {
+  position: sticky;
+  width: 0;
+  height: 0;
+}
+.paper .heading[data-row-number] {
+  padding-inline: 5px;
+}

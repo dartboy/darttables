@@ -1,0 +1,130 @@
+import { openDB } from 'idb'
+const store = openDB('workspace', 1, {
+  upgrade(db) {
+    db.createObjectStore('state')
+  },
+})
+export async function read() {
+  const db = await store
+  const keys = await db.getAllKeys('state')
+  if (!keys.length) {
+    const state = { sheets: [], modules: {}, runs: [] }
+    await save(state)
+    return state
+  }
+  const state = keys.includes('workspace')
+    ? await db.get('state', 'workspace')
+    : Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await db.get('state', key)])))
+  if (keys.includes('workspace')) await save(state)
+  // On exclusive startup reclaim abandoned staging databases from cancelled jobs.
+  if (state) {
+    const keep = new Set(
+      [
+        ...(state.scratch || []).flatMap((entry) => entry.tables),
+        ...Object.values(state.workflowTables || {}).flatMap(Object.values),
+        ...state.sheets,
+        ...(state.books || []),
+        ...state.runs.flatMap((r) => r.outputs),
+      ].map((s) => s.id),
+    )
+    const root = await navigator.storage.getDirectory()
+    const tables = await root.getDirectoryHandle('tables', { create: true })
+    for await (const id of tables.keys())
+      if (/^[a-f0-9-]{36}$/.test(id) && !keep.has(id)) await tables.removeEntry(id, { recursive: true })
+  }
+  return state
+}
+// A filter keystroke should not serialize every stored module and past run.
+export async function save(state, previous) {
+  const db = await store
+  const tx = db.transaction('state', 'readwrite')
+  if (!previous) tx.store.clear()
+  for (const [key, value] of Object.entries(state))
+    if (!previous || previous[key] !== value) tx.store.put(value, key)
+  await tx.done
+}
+let queue = Promise.resolve(),
+  cancel,
+  viewer
+export function stop() {
+  cancel?.()
+}
+export function job(request, onProgress) {
+  const heavy = [
+    'snapshot',
+    'scratch',
+    'import',
+    'copy',
+    'join',
+    'preview',
+    'workflow',
+    'validate',
+    'export',
+  ].includes(request.action)
+  const ids = [
+    request.sheet?.id,
+    ...Object.values(request.tables || {}).map((s) => s.id),
+    ...(request.inputs || []).map((s) => s.id),
+  ]
+    .filter(Boolean)
+    .sort()
+  function launch() {
+    if (!heavy && viewer && viewer.dataset !== request.sheet.id) {
+      viewer.terminate()
+      viewer = null
+    }
+    if (!heavy) viewer ??= new Worker(new URL('./engine.worker.js', import.meta.url), { type: 'module' })
+    const worker = heavy
+      ? new Worker(new URL('./engine.worker.js', import.meta.url), { type: 'module' })
+      : viewer
+    if (!heavy) viewer.dataset = request.sheet.id
+    const staging = request.action === 'snapshot' ? [request.target] : []
+    return new Promise((resolve, reject) => {
+      if (heavy) cancel = () => reject(Error('Cancelled'))
+      worker.onmessage = ({ data }) => {
+        if (data.staging) return staging.push(data.staging)
+        if (data.progress) return onProgress?.(data.progress)
+        if (data.error) reject(Error(data.error))
+        else resolve(data.result)
+      }
+      worker.onerror = (e) => {
+        if (!heavy) viewer = null
+        reject(Error(e.message || 'Worker stopped'))
+      }
+      worker.postMessage(request)
+    })
+      .finally(() => {
+        worker.onmessage = worker.onerror = null
+        if (heavy) {
+          cancel = null
+          worker.terminate()
+        } else if (request.action === 'remove' || !viewer) {
+          worker.terminate()
+          viewer = null
+        }
+      })
+      .catch(async (error) => {
+        // A terminated worker can briefly retain its file locks. Startup also reclaims abandoned files.
+        if (staging.length) {
+          try {
+            const tables = await (await navigator.storage.getDirectory()).getDirectoryHandle('tables')
+            for (const id of staging)
+              if (/^[a-f0-9-]{36}$/.test(id))
+                await tables.removeEntry(id, { recursive: true }).catch(() => {})
+          } catch {}
+        }
+        throw error
+      })
+  }
+  function lock(keys) {
+    return keys.length ? navigator.locks.request('db-' + keys[0], () => lock(keys.slice(1))) : launch()
+  }
+  const task = () =>
+    navigator.locks.request('maintenance', { mode: 'shared' }, () =>
+      lock([...new Set([...ids, ...(heavy ? [] : ['viewer'])])]),
+    )
+  if (!heavy) return task()
+  const next = queue.then(task)
+  queue = next.catch(() => {})
+  return next
+}

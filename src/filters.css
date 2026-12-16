@@ -1,0 +1,215 @@
+.filter-header,
+.filter-tools,
+.filter-line,
+.rule,
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-small);
+}
+.filter-header {
+  justify-content: space-between;
+  white-space: nowrap;
+}
+.filter-header > :first-child,
+.choices span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-header .column-label {
+  border-radius: 0;
+}
+th .column-label {
+  flex: 1;
+  text-align: left;
+}
+.filter-header button:last-of-type {
+  padding: 3px;
+  margin-right: 5px;
+  border-radius: 3px;
+  display: flex;
+  color: var(--muted);
+  flex: none;
+}
+.filter-header button:last-of-type:is(:hover, [aria-expanded='true'], .filtered) {
+  background: color-mix(in srgb, lightgray 50%, var(--inset));
+  color: var(--text);
+}
+.filter-header button:last-of-type.filtered svg {
+  stroke-width: 3;
+}
+.filter-editor.column-menu {
+  width: 180px;
+}
+.column-menu > div {
+  padding: 5px;
+}
+.column-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  border: none;
+  background: transparent;
+}
+.column-menu button:hover,
+.column-menu button[aria-pressed='true'] {
+  background: var(--active);
+}
+.column-menu hr {
+  margin: 4px 0;
+  border: none;
+  border-top: var(--divider);
+}
+.filter-tools {
+  color: var(--muted);
+  gap: var(--gap-large);
+  margin: 4px 0;
+}
+.filter-editor {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: var(--divider);
+  background: var(--card);
+  color: var(--text);
+  border-radius: var(--radius-popover);
+  width: 370px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  box-shadow: var(--shadow-popover);
+}
+.filter-editor::backdrop {
+  background: transparent;
+}
+.filter-editor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 20px);
+}
+.filter-body {
+  overflow: auto;
+  padding: 12px 12px 4px;
+}
+.filter-editor input,
+.filter-editor select {
+  min-width: 0;
+  padding: 7px;
+  background: var(--inset);
+}
+.filter-editor input[type='search'] {
+  width: 100%;
+}
+.filter-editor button:not(.primary) {
+  background: transparent;
+  color: var(--accent);
+  padding: 5px;
+  border-color: transparent;
+}
+.filter-editor small,
+.preview {
+  color: var(--muted);
+  font-size: var(--size-small);
+}
+.filter-line small {
+  margin-left: auto;
+}
+.choices {
+  overflow: auto;
+  max-height: min(200px, 30vh);
+  padding: 5px;
+  background: var(--inset);
+  border-radius: var(--radius-inset);
+}
+.choices label {
+  padding: 4px;
+  cursor: pointer;
+  border-radius: var(--radius-option);
+}
+.choices label:hover {
+  background: var(--active);
+}
+.choices span {
+  flex: 1;
+  white-space: pre;
+}
+.choices input {
+  accent-color: var(--primary);
+}
+.filter-editor hr {
+  border: 0;
+  border-top: var(--divider);
+  margin: 12px 0;
+}
+.filter-editor strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.rule-group {
+  padding: 7px 7px 0;
+  border: var(--divider);
+  border-radius: var(--radius-inset);
+}
+.rule select {
+  flex: 1.3;
+}
+.rule input {
+  flex: 1;
+}
+.rule button {
+  font-size: 17px;
+}
+.rule-group .filter-line,
+.actions {
+  justify-content: space-between;
+}
+.connector {
+  display: block;
+  margin: 1px auto;
+  width: 54px;
+  font-weight: var(--weight-bold);
+}
+.connector:is(:hover, :focus-visible) span:first-child,
+.connector:not(:hover, :focus-visible) span:last-child {
+  display: none;
+}
+.preview {
+  overflow-wrap: anywhere;
+}
+.actions {
+  padding: 8px 12px 12px;
+}
+.filter-editor [role='alert'] {
+  color: var(--danger);
+  padding-inline: 12px;
+}
+.filter-tools {
+  flex-wrap: wrap;
+}
+.filter-editor.table-filter {
+  width: 590px;
+}
+.filter-title {
+  font-size: var(--size-heading);
+  font-weight: var(--weight-bold);
+  margin-bottom: 10px;
+}
+.table-filter .rule select:first-child {
+  flex: 1;
+}
+@media (max-width: 520px) {
+  .table-filter .rule {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .table-filter .rule select:first-child {
+    grid-column: 1 / -1;
+  }
+  .table-filter .rule button {
+    grid-column: 3;
+  }
+}

@@ -1,0 +1,649 @@
+import React, { useState, useEffect } from 'react'
+import { CircleX, ClipboardPaste, Undo2, Redo2, ArrowUpRight } from 'lucide-react'
+import { Menu, OptionsMenu } from './Toolbar.jsx'
+import { FilterTools } from './Filters.jsx'
+import Grid from './Grid.jsx'
+import { letter } from './book/core.js'
+import { job } from './jobs.js'
+import { useListEditor } from './useListEditor.jsx'
+import './scratch.css'
+
+const page = 'Scratchpad'
+const number = (n) => n.toLocaleString()
+function History({ history, navigate, discard }) {
+  return (
+    <section>
+      <p className="muted">
+        The latest 20 entries stay in this browser across restarts. Workspace backups exclude Scratchpad
+        history.
+      </p>
+      {history.map(({ id, created, tables }) => {
+        const [left, right, result] = tables
+        const name = right ? left.name + ' vs ' + right.name : left.name
+        return (
+          <div className="line scratch-item" key={id}>
+            <strong>{name}</strong>
+            <span>
+              {right ? 'Comparison' : left.columns.length > 1 ? 'Table' : left.count === 1 ? 'Value' : 'List'}
+            </span>
+            <span>
+              {result ? number(result.count) + ' values' : number(left.count) + ' × ' + left.columns.length}
+            </span>
+            <small>{new Date(created).toLocaleString()}</small>
+            <button onClick={() => navigate({ page, entry: id })}>Open</button>
+            <button aria-label={'Delete ' + name} onClick={() => discard(id)}>
+              Delete
+            </button>
+          </div>
+        )
+      })}
+      {!!history.length && <button onClick={() => discard()}>Clear history</button>}
+    </section>
+  )
+}
+function Second({ index, modify, close, busy, table, promote }) {
+  const [headers, setHeaders] = useState(false)
+  const kind = table ? 'table' : 'list'
+  const [text, set] = useState('')
+  const [choices, choose] = useState()
+  async function accept(value, column) {
+    const result = await modify(index, 'paste', {
+      text: value,
+      single: !table,
+      column,
+      table,
+      headers,
+      promoteFirst: promote && headers,
+    })
+    if (result?.choices) choose(result.choices)
+    if (result === true) close()
+  }
+  return (
+    <div className="scratch-pane scratch-second">
+      <div className="tools">
+        <strong>
+          {index ? 'Second' : 'First'} {kind}
+        </strong>
+        {table && (
+          <label>
+            <input type="checkbox" checked={headers} onChange={(e) => setHeaders(e.target.checked)} /> Use
+            first row as headers{promote && ' in both tables'}
+          </label>
+        )}
+        <button onClick={close}>Cancel</button>
+      </div>
+      <textarea
+        aria-label={(index ? 'Paste a second ' : 'Paste a replacement ') + kind}
+        autoFocus
+        placeholder={table ? 'Paste a table' : 'Paste values'}
+        value={text}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') close()
+        }}
+        onChange={(e) => {
+          choose(null)
+          set(e.target.value)
+        }}
+        onPaste={(e) => {
+          const value = e.clipboardData.getData('text/plain')
+          if (!value.trim()) return
+          e.preventDefault()
+          set(value)
+          accept(value)
+        }}
+      />
+      {choices ? (
+        <select aria-label="Choose column" defaultValue="" onChange={(e) => accept(text, +e.target.value)}>
+          <option disabled value="">
+            Choose a column
+          </option>
+          {choices.map((v, i) => (
+            <option key={i} value={i}>
+              {v}
+            </option>
+          ))}
+        </select>
+      ) : (
+        text.trim() && (
+          <button disabled={!!busy} onClick={() => accept(text)}>
+            Use {kind}
+          </button>
+        )
+      )}
+    </div>
+  )
+}
+function Title({ sheet, index, modify }) {
+  const [name, set] = useState(sheet.name)
+  useEffect(() => set(sheet.name), [sheet.name])
+  if (sheet.flags) return <h3>Comparison</h3>
+  return (
+    <input
+      className="scratch-name"
+      aria-label={
+        index ? (sheet.columns.length > 1 ? 'Second table name' : 'Second list name') : 'Pasted name'
+      }
+      value={name}
+      onChange={(e) => set(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') set(sheet.name)
+        if (e.key === 'Enter') e.currentTarget.blur()
+      }}
+      onBlur={async () => {
+        if (!name.trim() || name.trim() === sheet.name) return set(sheet.name)
+        if (!(await modify(index, 'metadata', { name: name.trim(), custom: true }))) set(sheet.name)
+      }}
+    />
+  )
+}
+function Flags({ sheet, change }) {
+  const column = sheet.columns.indexOf('Flag')
+  const selected = sheet.columnFilters?.[column]
+  return sheet.flags.map((flag, i) => {
+    const active = selected?.values.length === 1 && !selected.exclude && selected.values[0] === flag
+    return (
+      <button
+        className={'pill flag-' + i}
+        key={i}
+        aria-pressed={active}
+        onClick={() => {
+          const columnFilters = { ...sheet.columnFilters }
+          if (active) delete columnFilters[column]
+          else columnFilters[column] = { values: [flag], exclude: false, groups: [] }
+          change({ columnFilters, offset: 0 })
+        }}
+      >
+        {number(sheet.counts[i])} {flag}
+      </button>
+    )
+  })
+}
+function DownloadMenu({ sheet, perform }) {
+  const [headers, set] = useState(false)
+  useEffect(
+    () => set(!!(sheet.flags || sheet.first || sheet.manual)),
+    [sheet.first, sheet.manual, sheet.flags],
+  )
+  return (
+    <Menu name="Download">
+      <label>
+        <input type="checkbox" checked={headers} onChange={(e) => set(e.target.checked)} />
+        Include headers
+      </label>
+      {['csv', 'tsv', 'xlsx', 'ods'].map((format) => (
+        <button
+          key={format}
+          onClick={() =>
+            perform('Downloading', async () => {
+              const handle = await showSaveFilePicker({
+                suggestedName: sheet.name.replace(/[\\/:*?"<>|]/g, '-') + '.' + format,
+              })
+              await job({
+                action: 'export',
+                sheet,
+                headers,
+                handle,
+                format,
+                delimiter: format === 'csv' ? ',' : '\t',
+              })
+            })
+          }
+        >
+          Download {format.toUpperCase()}
+        </button>
+      ))}
+    </Menu>
+  )
+}
+function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks }) {
+  const { modify, fail, workbook, perform } = api
+  const [grid, show] = useState()
+  const [contentWidth, setContentWidth] = useState()
+  const measure = React.useCallback(
+    (width) => {
+      setContentWidth(width)
+      onContentWidth?.(width)
+    },
+    [onContentWidth],
+  )
+  const change = (patch) => api.change(index, patch)
+  const list = sheet.columns.length === 1
+  const stacked = mode === 'tables' || mode === 'table-pair'
+  const result = !!sheet.flags
+  const preview = result ? editing.preview : null
+  const stats = editing.index === index && editing.preview ? editing.preview.stats : sheet
+  const duplicates = stats.unique < stats.values
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(
+      () => {
+        job({ action: 'page', sheet })
+          .then((data) => {
+            if (!live) return
+            if (sheet.offset && sheet.offset >= data.total) change({ offset: 0 })
+            else show({ ...data, sheet })
+          })
+          .catch((e) => {
+            if (live) fail(e.message)
+          })
+      },
+      sheet.filter ? 120 : 0,
+    )
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [sheet])
+  const open = (
+    <button onClick={() => workbook(sheet)}>
+      Open in Workbook <ArrowUpRight size={14} />
+    </button>
+  )
+  return (
+    <div
+      className={'scratch-pane pane-' + index + (sheet.repeated ? ' repeated' : '')}
+      style={stacked ? { '--pane-columns': sheet.columns.length } : undefined}
+      role="region"
+      aria-label={
+        result
+          ? 'Comparison'
+          : stacked
+            ? index
+              ? 'Second table'
+              : 'First table'
+            : index
+              ? 'Second list'
+              : 'Pasted data'
+      }
+    >
+      <div className="tools scratch-title">
+        {editing.index === index && editing.error && (
+          <div className="scratch-toast" role="alert">
+            {editing.error}
+          </div>
+        )}
+        <Title {...{ sheet, index, modify }} />
+        {stacked && (
+          <label className="match-column">
+            Match by
+            <select
+              aria-label={index ? 'Second matching column' : 'First matching column'}
+              value={sheet.matchColumn ?? 0}
+              onChange={(e) => change({ matchColumn: Number(e.target.value) })}
+            >
+              {sheet.columns.map((name, i) => (
+                <option key={i} value={i}>
+                  {name === letter(i + 1) ? name : letter(i + 1) + ' · ' + name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(result || (mode === 'tables' && !index)) && (
+          <button
+            className="close-comparison"
+            disabled={!!api.busy}
+            title="Close comparison"
+            aria-label="Close comparison"
+            {...editing.close}
+          >
+            <CircleX size={19} />
+          </button>
+        )}
+      </div>
+      {!stacked && (
+        <div className="tools scratch-counts">
+          {result ? (
+            <Flags sheet={preview ? { ...sheet, counts: preview.counts } : sheet} change={change} />
+          ) : list ? (
+            <>
+              <span className="pill neutral">
+                {number(stats.values)} {stats.values === 1 ? 'value' : 'values'}
+              </span>
+              {duplicates && (
+                <>
+                  <button
+                    className="pill neutral"
+                    title="Show all repeated values"
+                    aria-pressed={!!sheet.repeated}
+                    onClick={() => change({ repeated: !sheet.repeated, offset: 0 })}
+                  >
+                    {number(stats.unique)} unique
+                  </button>
+                  <button onClick={() => modify(index, 'deduplicate')}>Deduplicate</button>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <span className="pill neutral">
+                {number(sheet.count)} rows · {sheet.columns.length} columns
+              </span>
+              <button onClick={() => modify(index, 'deduplicate')}>Deduplicate rows</button>
+            </>
+          )}
+        </div>
+      )}
+      <div
+        className="tools scratch-actions"
+        style={{ maxWidth: mode !== 'compare' ? contentWidth : undefined }}
+      >
+        <input
+          type="search"
+          aria-label="Search rows"
+          placeholder="Search rows"
+          value={sheet.filter || ''}
+          onChange={(e) => change({ filter: e.target.value, offset: 0 })}
+        />
+        <FilterTools {...{ sheet, change }} showEditor={false} />
+        {mode === 'tables' && !index && (
+          <div className="table-legend">
+            <span data-status="match">Match</span>
+            <span data-status="different">Different</span>
+            <span data-status="missing">Missing</span>
+          </div>
+        )}
+        <div className="scratch-menus">
+          <DownloadMenu {...{ sheet, perform }} />
+          <OptionsMenu name={result ? 'Comparison options' : list ? 'List options' : 'Table options'}>
+            {open}
+            {!result && (
+              <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!sheet.first}
+                    disabled={!sheet.first && !sheet.count}
+                    onChange={() => modify(index, 'header')}
+                  />{' '}
+                  Use first row as headers
+                </label>
+                {(mode === 'tables' || mode === 'compare') && (
+                  <button onClick={() => second(index)}>Replace {stacked ? 'table' : 'list'}</button>
+                )}
+                {stacked && <button onClick={() => modify(index, 'deduplicate')}>Deduplicate rows</button>}
+              </>
+            )}
+          </OptionsMenu>
+        </div>
+      </div>
+      {grid?.sheet === sheet ? (
+        <Grid
+          sheet={preview ? { ...sheet, offset: preview.offset } : sheet}
+          grid={preview || grid}
+          fail={fail}
+          {...editing.controls(index)}
+          cellStatus={
+            marks
+              ? (rid, col) => {
+                  return ['missing', 'match', 'different'][marks[(rid - 1) * sheet.columns.length + col]]
+                }
+              : undefined
+          }
+          renderCell={
+            result
+              ? (value, col) =>
+                  sheet.columns[col] === 'Flag' ? (
+                    <span className={'pill flag-cell flag-' + sheet.flags.indexOf(value)}>{value}</span>
+                  ) : (
+                    value
+                  )
+              : null
+          }
+          fitContent={mode !== 'compare'}
+          onContentWidth={measure}
+          change={(_, patch) => change(patch)}
+          mutate={(action, args) => modify(index, action, args)}
+          renameColumns={(columns) => modify(index, 'metadata', { columns, manual: true })}
+        />
+      ) : (
+        <div className="grid">
+          <p>Loading…</p>
+        </div>
+      )}
+    </div>
+  )
+}
+function useTableComparison(tables, fail) {
+  const [a, b] = tables
+  // View changes (search, sort, paging) leave the underlying datasets intact.
+  const inputs = React.useMemo(
+    () => (tables.length === 2 ? tables : null),
+    [tables.length, a.id, a.columns, a.matchColumn, b?.id, b?.columns, b?.matchColumn],
+  )
+  const [result, setResult] = useState()
+  useEffect(() => {
+    if (!inputs) return setResult(undefined)
+    let live = true
+    job({ action: 'scratch', op: 'compareTables', inputs })
+      .then((marks) => {
+        if (live) setResult({ inputs, marks })
+      })
+      .catch((error) => {
+        if (live) fail(error.message)
+      })
+    return () => {
+      live = false
+    }
+  }, [inputs])
+  return result?.inputs === inputs ? result.marks : null
+}
+
+function Tables({ api }) {
+  const [target, second] = useState(null)
+  const tables = api.entry.tables
+  const table = tables[0].columns.length > 1 || tables.length === 2
+  const marks = useTableComparison(tables, api.fail)
+  let mode = 'single'
+  if (target !== null) mode = table ? 'table-pair' : 'pair'
+  else if (tables.length > 1) mode = table ? 'tables' : 'compare'
+  const editing = useListEditor(api, mode === 'compare')
+  const morph = React.useRef()
+  const layout = React.useRef()
+  const offer = mode === 'single'
+  const previous = React.useRef(mode)
+  const [listWidth, setListWidth] = useState(280)
+  const start = React.useRef()
+  function closeSecond() {
+    const right = layout.current.querySelector('.scratch-pane:last-child')
+    if (tables.length === 1)
+      morph.current = { rect: right?.querySelector('textarea')?.getBoundingClientRect() }
+    start.current = right?.getBoundingClientRect().left
+    second(null)
+  }
+  React.useLayoutEffect(() => {
+    const node = layout.current
+    const from = morph.current?.rect
+    const label = morph.current?.label
+    morph.current = null
+    const destination = node.querySelector(mode === 'single' ? '.compare-offer' : '.scratch-second textarea')
+    if (from && destination && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const to = destination.getBoundingClientRect()
+      const timing = { duration: 300, easing: 'cubic-bezier(.22,.75,.24,1)' }
+      const style = getComputedStyle(destination)
+      const shift = new DOMMatrix(style.transform === 'none' ? undefined : style.transform)
+      const dx = from.left - to.left + shift.e
+      const dy = from.top - to.top + shift.f
+      destination.animate(
+        [
+          {
+            transform:
+              'translate(' +
+              dx +
+              'px,' +
+              dy +
+              'px) scale(' +
+              from.width / to.width +
+              ',' +
+              from.height / to.height +
+              ')',
+            transformOrigin: 'top left',
+            borderRadius: mode === 'single' ? '8px' : '18px',
+            color: 'transparent',
+            backgroundColor: 'var(--inset)',
+          },
+          {
+            transform: style.transform,
+            transformOrigin: 'top left',
+            borderRadius: style.borderRadius,
+            color: style.color,
+            backgroundColor: style.backgroundColor,
+          },
+        ],
+        timing,
+      )
+      if (mode === 'pair')
+        node.querySelector('.scratch-second .tools').animate([{ opacity: 0 }, { opacity: 1 }], timing)
+    }
+    if (label && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const origin = node.getBoundingClientRect()
+      Object.assign(label.style, {
+        position: 'absolute',
+        left: from.left - origin.left + 'px',
+        top: from.top - origin.top + 'px',
+        width: from.width + 'px',
+        height: from.height + 'px',
+        minHeight: '0',
+        transform: 'none',
+        pointerEvents: 'none',
+        background: 'transparent',
+        gridArea: 'auto',
+        zIndex: 4,
+      })
+      label.inert = true
+      label.classList.replace('compare-offer', 'offer-label')
+      node.insertBefore(label, node.lastElementChild)
+      const fade = label.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.9)' }], {
+        duration: 130,
+        fill: 'forwards',
+      })
+      fade.onfinish = () => label.remove()
+    }
+    const animate = previous.current === 'pair' && mode === 'compare'
+    previous.current = mode
+    if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const right = node.querySelector('.pane-1')
+    const result = node.querySelector('.pane-2')
+    if (!right || !result) return
+    if (getComputedStyle(node).display === 'grid') {
+      if (Number.isFinite(start.current))
+        right.animate(
+          [
+            { transform: 'translateX(' + (start.current - right.getBoundingClientRect().left) + 'px)' },
+            { transform: 'none' },
+          ],
+          { duration: 300, easing: 'ease-out' },
+        )
+      result.animate(
+        [
+          { opacity: 0, clipPath: 'inset(0 100% 0 0)' },
+          { opacity: 1, clipPath: 'inset(0)' },
+        ],
+        { duration: 300, easing: 'ease-out' },
+      )
+    } else result.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 })
+  }, [mode])
+  const pane = (i) =>
+    target === i ? (
+      <Second
+        table={table}
+        promote={table && tables.length === 1 && !tables[0].first && !tables[0].manual && tables[0].count > 0}
+        key={'paste' + i}
+        index={i}
+        close={closeSecond}
+        modify={api.modify}
+        busy={api.busy}
+      />
+    ) : (
+      <Pane
+        key={i}
+        index={i}
+        marks={mode === 'tables' ? marks?.[i] : null}
+        sheet={tables[i]}
+        onContentWidth={table && !offer ? undefined : setListWidth}
+        {...{ api, second, mode, editing }}
+      />
+    )
+  return (
+    <div
+      ref={layout}
+      style={{
+        '--list-width': listWidth + 'px',
+        '--max-columns': Math.max(...tables.map((sheet) => sheet.columns.length)),
+      }}
+      className={'scratch-layout ' + mode + (offer ? (table ? ' table-offer' : ' offer') : '')}
+    >
+      {pane(0)}
+      {offer && (
+        <button
+          className="compare-offer"
+          onClick={(e) => {
+            morph.current = {
+              rect: e.currentTarget.getBoundingClientRect(),
+              label: e.currentTarget.cloneNode(true),
+            }
+            second(1)
+          }}
+        >
+          <span aria-hidden="true">+</span>Compare {table ? 'tables' : 'lists'}
+        </button>
+      )}
+      {mode === 'compare' && pane(2)}
+      {mode !== 'single' && pane(1)}
+    </div>
+  )
+}
+export default function Scratchpad(api) {
+  const { entry, history, route, navigate, step, undo, redo, notice, busy, paste } = api
+  const log = route.tab === 'History'
+  return (
+    <div className="wf scratch">
+      <nav className="wf-tabs" aria-label="Scratchpad">
+        <button aria-pressed={!log} onClick={() => navigate({ page, entry: route.entry || history[0]?.id })}>
+          Scratchpad
+        </button>
+        <button aria-pressed={log} onClick={() => navigate({ page, tab: 'History', entry: entry?.id })}>
+          History ({history.length})
+        </button>
+        {!log && entry && (
+          <>
+            <button title="Undo" aria-label="Undo" disabled={!undo || !!busy} onClick={() => step('undo')}>
+              <Undo2 size={16} />
+            </button>
+            <button title="Redo" aria-label="Redo" disabled={!redo || !!busy} onClick={() => step('redo')}>
+              <Redo2 size={16} />
+            </button>
+          </>
+        )}
+      </nav>
+      {log ? (
+        <History {...api} />
+      ) : entry ? (
+        <Tables api={api} key={entry.id} />
+      ) : (
+        <div className="scratch-empty">
+          <ClipboardPaste size={36} strokeWidth={1.4} />
+          <h3>Paste a table</h3>
+          <p>
+            Copy cells from Excel, Google Sheets or DartTables and press{' '}
+            <kbd>{navigator.platform.includes('Mac') ? '⌘V' : 'Ctrl+V'}</kbd> anywhere outside a text field.
+          </p>
+          <button className="primary" onClick={() => paste(() => navigator.clipboard.readText())}>
+            Paste
+          </button>
+          <p className="muted">
+            The latest 20 entries stay in this browser until you delete them or newer pastes replace them.
+          </p>
+        </div>
+      )}
+      {!log && notice && undo && (
+        <div className="scratch-toast tools" role="status">
+          {notice}
+          <button disabled={!!busy} onClick={() => step('undo')}>
+            Undo
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

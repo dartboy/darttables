@@ -1,0 +1,489 @@
+.wf.scratch {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 390px;
+  container-type: inline-size;
+}
+.scratch .wf-tabs button:nth-child(3) {
+  margin-left: auto;
+}
+.scratch-layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 100fr) minmax(0, 0fr) minmax(0, 0fr);
+  flex: 1;
+  min-height: 0;
+}
+.scratch-layout.pair {
+  --pair-width: min(calc(50% - 8px), max(280px, var(--list-width, 280px)));
+  grid-template-columns: var(--pair-width) 16px var(--pair-width);
+}
+.scratch-layout.compare {
+  grid-template-columns: minmax(0, 28fr) minmax(0, 44fr) minmax(0, 28fr);
+}
+.scratch-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  grid-row: 1;
+}
+.scratch-layout.compare > :first-child {
+  margin-right: 8px;
+}
+.scratch-layout:not(.single) > :last-child {
+  grid-column: 3;
+}
+.scratch-layout.compare > :last-child {
+  margin-left: 8px;
+}
+.scratch-pane.pane-2 {
+  grid-column: 2;
+  margin: 0 8px;
+}
+.scratch .tools {
+  gap: 6px;
+}
+.scratch .scratch-title {
+  justify-content: space-between;
+}
+.scratch-name {
+  width: min(26ch, 100% - 112px);
+  margin-right: auto;
+  min-width: 60px;
+  font-weight: var(--weight-bold);
+  background: transparent;
+  border-color: transparent;
+  font-size: var(--size-subheading);
+}
+.scratch-name:hover,
+.scratch-name:focus {
+  outline: none;
+  border-color: var(--border);
+}
+.scratch-pane button svg {
+  vertical-align: middle;
+}
+.scratch-pane .pill {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.scratch-counts .pill[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+}
+.scratch .pill.flag-0 {
+  background: rgba(34, 197, 94, 0.12);
+  color: var(--green);
+}
+.scratch .pill:is(.flag-1, .flag-2) {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger);
+}
+.app[data-theme='dark'] .scratch .pill:is(.flag-1, .flag-2) {
+  color: #ff7979;
+}
+.scratch .filter-tools {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.scratch-actions input[type='search'] {
+  max-width: 180px;
+  min-width: 90px;
+  flex: 1;
+}
+.scratch-menus {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.scratch .repeated tbody td:nth-child(2) {
+  background: var(--warn);
+}
+.scratch-second textarea {
+  flex: 1;
+  resize: none;
+  margin: 0;
+  border: var(--divider);
+  border-radius: var(--radius-card);
+  padding: 14px;
+}
+.scratch-second .tools {
+  justify-content: space-between;
+}
+.scratch-second select {
+  max-width: 100%;
+}
+.scratch-empty {
+  margin: auto;
+  text-align: center;
+  padding: 24px;
+}
+.scratch-empty > svg {
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.scratch-empty kbd {
+  padding: 3px 6px;
+  border: var(--divider);
+  border-radius: 5px;
+  background: var(--card);
+}
+.scratch-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border: var(--divider);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
+  background: var(--card);
+  z-index: 5;
+}
+.scratch-item strong {
+  overflow-wrap: anywhere;
+}
+.scratch-layout:not(.single) :is(button, input):not(.column-label, .scratch-name) {
+  padding: 5px 8px;
+  font-size: var(--size-small);
+}
+.scratch-layout:not(.single) footer small {
+  display: none;
+}
+@container (max-width:940px) {
+  .scratch-layout.compare {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    gap: 22px;
+  }
+  .scratch-layout.compare .scratch-pane {
+    flex: none;
+    height: max(390px, 70vh);
+    margin: 0;
+  }
+  .scratch-pane.pane-2 {
+    order: -1;
+  }
+}
+@container (max-width:600px) {
+  .scratch-layout.pair {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    gap: 18px;
+  }
+  .scratch-layout.pair .scratch-pane {
+    flex: none;
+    height: 370px;
+    margin: 0;
+  }
+  .scratch-second {
+    order: -1;
+  }
+  .scratch-pane footer small {
+    display: none;
+  }
+}
+@container (min-width:941px) {
+  .scratch-layout.compare {
+    grid-template-rows: auto auto auto minmax(125px, 1fr) auto;
+    row-gap: 10px;
+  }
+  .scratch-layout.compare .scratch-pane {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.grid.fit-content table {
+  width: max-content;
+}
+.single .grid.fit-content {
+  width: fit-content;
+  min-width: min(100%, 220px);
+  max-width: 100%;
+}
+.single .grid.fit-content table {
+  min-width: 100%;
+}
+.scratch-layout.offer {
+  grid-template-columns: minmax(0, 1fr) clamp(180px, 23%, 320px);
+  column-gap: 24px;
+  overflow: clip;
+}
+.scratch-layout :is(.compare-offer, .offer-label) {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: min(70%, 360px);
+  min-height: 125px;
+  background: color-mix(in srgb, var(--inset) 93%, black);
+  color: var(--muted);
+  border: 0;
+  border-radius: 18px;
+  font-size: var(--size-subheading);
+  transform: translateX(20px);
+  transition:
+    color 180ms,
+    transform 180ms,
+    background 180ms;
+}
+:is(.compare-offer, .offer-label) span {
+  font-size: 48px;
+  line-height: 1;
+  font-weight: 300;
+}
+.scratch-layout button.compare-offer:is(:hover, :focus-visible):not(:disabled) {
+  transform: translateX(8px);
+  color: var(--text);
+  background: color-mix(in srgb, var(--inset) 80%, var(--card));
+}
+@container (min-width:601px) {
+  .scratch-layout.pair {
+    grid-template-rows: auto auto auto minmax(125px, 1fr) auto;
+    row-gap: 10px;
+  }
+  .pair .scratch-pane {
+    display: grid;
+    grid-row: 1/-1;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pair .scratch-second textarea {
+    grid-row: 4;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--radius-card);
+  }
+  .pair .scratch-second :is(select, button):not(.tools button) {
+    grid-row: 5;
+  }
+  .pair .grid {
+    min-width: 0;
+  }
+  .pair .grid.fit-content table {
+    min-width: 100%;
+  }
+  .pair footer small {
+    display: none;
+  }
+}
+@container (max-width:600px) {
+  .scratch-layout.offer {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .scratch-layout.offer button.compare-offer,
+  .scratch-layout.offer button.compare-offer:is(:hover, :focus-visible):not(:disabled) {
+    grid-column: 1;
+    grid-row: 2;
+    transform: none;
+    min-height: 56px;
+    height: auto;
+    flex-direction: row;
+  }
+  .compare-offer span {
+    font-size: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scratch-layout .compare-offer {
+    transition: none;
+  }
+}
+.copy-toast {
+  z-index: 30;
+  pointer-events: none;
+}
+.app:has(.scratch-toast:not(.copy-toast)) .copy-toast {
+  bottom: 84px;
+}
+
+.scratch-layout.single .scratch-pane {
+  width: min(100%, max(490px, var(--list-width)));
+}
+.single .scratch-pane footer {
+  flex-wrap: wrap;
+}
+.scratch-second textarea:focus-visible {
+  outline-offset: -2px;
+}
+.scratch-layout.offer .compare-offer:focus-visible {
+  outline-offset: -3px;
+}
+.app[data-theme='dark'] .scratch-layout .compare-offer:not(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--inset) 82%, black);
+  color: color-mix(in srgb, var(--muted) 80%, var(--inset));
+}
+@container (max-width:600px) {
+  .pair .grid.fit-content table {
+    min-width: 100%;
+  }
+}
+
+.scratch {
+  --list-background: color-mix(in srgb, var(--inset) 97%, black);
+}
+.app[data-theme='dark'] .scratch {
+  --list-background: color-mix(in srgb, var(--inset) 86%, black);
+}
+.scratch .grid.with-bottom:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  scroll-padding-bottom: 44px;
+}
+.with-bottom table {
+  flex: none;
+}
+.scratch .scratch-layout button.paste-more {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  flex: 1 0 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 11px 14px;
+  background: var(--list-background);
+  border: 5px solid var(--card);
+  border-radius: 12px;
+  color: var(--muted);
+  cursor: text;
+}
+.scratch .scratch-layout button.paste-more:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--inset);
+}
+.scratch .list-editor {
+  margin: 0;
+  font-family: var(--font-body);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  resize: none;
+  padding: 20px;
+  font-size: var(--size-subheading);
+  line-height: 1.55;
+  background: var(--list-background);
+  border-radius: var(--radius-card);
+  outline-offset: -2px;
+}
+.scratch .scratch-layout button.close-comparison {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 4px;
+}
+.scratch .scratch-layout button.close-comparison:hover:not(:disabled) {
+  color: var(--text);
+}
+.scratch .flag-cell {
+  font-size: var(--size-small);
+  line-height: 1.2;
+  padding: 2px 8px;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scratch .flag-cell::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.scratch-layout.table-offer,
+.scratch-layout.tables,
+.scratch-layout.table-pair {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(235px, 1fr));
+  gap: 14px;
+  overflow: auto;
+}
+.scratch-layout.table-offer {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.scratch-layout.table-offer button.compare-offer,
+.scratch-layout.table-offer button.compare-offer:is(:hover, :focus-visible):not(:disabled),
+.scratch-layout:is(.tables, .table-pair) > .scratch-pane:last-child {
+  grid-column: 1;
+  grid-row: 2;
+  order: 0;
+  transform: none;
+}
+.table-offer button.compare-offer {
+  min-height: 56px;
+  height: auto;
+  flex-direction: row;
+  gap: 8px;
+}
+.table-offer .compare-offer span {
+  font-size: 26px;
+}
+:is(.tables, .table-pair) .scratch-pane {
+  gap: 6px;
+}
+:is(.tables, .table-pair) .grid {
+  scrollbar-gutter: stable;
+}
+:is(.tables, .table-pair) .grid.fit-content table {
+  --row-number-width: 9ch;
+  --column-width: max(96px, (100% - var(--row-number-width)) / var(--max-columns));
+  table-layout: fixed;
+  width: calc(var(--row-number-width) + var(--pane-columns) * var(--column-width));
+}
+:is(.tables, .table-pair) .grid.fit-content thead th:first-child {
+  width: var(--row-number-width);
+}
+.match-column {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.match-column select {
+  max-width: min(26cqw, 280px);
+  padding: 4px;
+}
+.table-legend {
+  display: flex;
+  gap: 4px;
+  font-size: var(--size-small);
+}
+.table-legend span {
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.scratch [data-status='match'] {
+  background: color-mix(in srgb, #22c55e 20%, var(--card));
+}
+.scratch [data-status='different'] {
+  background: color-mix(in srgb, #ef4444 22%, var(--card));
+}
+.scratch [data-status='missing'] {
+  background: color-mix(in srgb, #facc15 32%, var(--card));
+}
+.scratch:has(.table-offer) > .scratch-toast {
+  bottom: 90px;
+}

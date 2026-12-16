@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- Rotated -12° about center, scaled to keep line ends inside the canvas -->
+  <g transform="translate(32 32) rotate(-12) scale(0.86) translate(-32 -32)">
+    <!-- Frozen header row + margin column cross (thicker for small sizes) -->
+    <path d="M3 18h58M18 3v58" stroke="#174FB9" stroke-width="7" stroke-linecap="square"/>
+    <!-- Exclamation: reverse-teardrop stem (enlarged) -->
+    <path d="M41 25.5c3.8 0 6.8 3.1 6.5 6.9L42.6 45c-.15 1.1-.75 1.7-1.6 1.7s-1.45-.6-1.6-1.7L34.5 32.4c-.3-3.8 2.7-6.9 6.5-6.9z" fill="#174FB9"/>
+    <!-- Exclamation: dot (enlarged) -->
+    <circle cx="41" cy="55" r="5" fill="#174FB9"/>
+  </g>
+</svg>

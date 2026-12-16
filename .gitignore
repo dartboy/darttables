@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.tmp/
+.DS_Store
+*.sqlite*
+*.csv
+*.tsv
+*.xlsx
+*.ods
+*.zip
+*.stb
+*.env
+.env.*

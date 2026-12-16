@@ -1,0 +1,170 @@
+.paired {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.paired-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 16px;
+  background: var(--inset);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+}
+.paired-slot:hover {
+  border-color: var(--accent);
+}
+.paired-slot .wf-upload {
+  justify-self: start;
+  background: var(--card);
+  margin: 0;
+}
+.paired-slot select {
+  width: 100%;
+}
+.guided {
+  border-top: var(--divider);
+  margin-top: 14px;
+}
+.key-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  max-height: 160px;
+  overflow: auto;
+}
+.role-list {
+  max-height: 38vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+.role-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: var(--divider);
+  padding: 6px 0;
+  gap: 8px;
+}
+.role-list > div > span {
+  overflow-wrap: anywhere;
+}
+.role-list > div > div {
+  display: flex;
+}
+.role-list button {
+  margin: 0;
+  border-radius: 0;
+}
+.role-list button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.role-list button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.role-list button[aria-pressed='true'] {
+  font-weight: 600;
+  border-color: var(--accent);
+}
+.breakdown button {
+  border-radius: var(--radius-pill);
+  margin: 0;
+}
+.breakdown strong {
+  margin-left: 6px;
+}
+.balanced {
+  color: var(--green);
+}
+.grouped table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.grouped td,
+.grouped th {
+  background: var(--card);
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 8px 12px;
+  text-align: left;
+}
+.grouped th {
+  top: 0;
+  background: var(--inset);
+  position: sticky;
+  z-index: 2;
+}
+.grouped th[style] {
+  z-index: 3;
+}
+.grouped th button {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  font-weight: 600;
+}
+.grouped tr[data-first='true'] td {
+  border-top: 2px solid var(--border);
+}
+.grouped tr[data-kind='Added'] td,
+.wf-results td[data-tone='good'] {
+  background: var(--success);
+}
+.grouped tr[data-kind='Removed'] td,
+.wf-results td[data-tone='problem'] {
+  background: var(--bad);
+}
+.wf-results td[data-tone='warning'] {
+  background: var(--warn);
+}
+.wf-results td[data-tone='info'] {
+  background: var(--active);
+}
+.wf-results td[data-tone] {
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .paired {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .role-list > div {
+    flex-wrap: wrap;
+  }
+}
+.record-report .line {
+  padding: 5px 0;
+}
+.record-report .line button {
+  margin: 0;
+}
+.record-report .wf-metrics {
+  margin: 12px 0 0;
+}
+.record-report .report-heading {
+  scroll-margin-top: 76px;
+}
+.record-report .report-heading h3 {
+  margin: 0 8px 0 0;
+}
+.record-report .wf-tabs {
+  margin: 0 0 10px;
+}
+.record-report .line select {
+  margin-left: auto;
+}
+.guided .role-list > div:hover {
+  background: var(--hover);
+}
+.guided .role-list button {
+  min-width: 84px;
+}

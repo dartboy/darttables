@@ -1,0 +1,43 @@
+{
+  "name": "darttables-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "bench:compare": "node tools/bench-compare.mjs",
+    "bench": "node tools/bench.mjs",
+    "check": "node tools/check.mjs",
+    "smoke": "npm run build && node tools/navigation-smoke.mjs && node tools/tabs-smoke.mjs && node tools/columns-smoke.mjs && node tools/smoke.mjs && node tools/filter-smoke.mjs && node tools/workflow-smoke.mjs && node tools/workflow-v2-smoke.mjs && node tools/compare-smoke.mjs && node tools/spreadsheet-smoke.mjs && node tools/scratch-smoke.mjs && node tools/selection-smoke.mjs",
+    "verify": "npm test && npm run smoke && npm run check",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "test:spreadsheet": "node --test tests/spreadsheet*.test.mjs",
+    "bench:spreadsheet": "npm run build && node tools/bench-spreadsheet.mjs"
+  },
+  "dependencies": {
+    "@formulajs/formulajs": "4.6.1",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "es-module-lexer": "3.0.6",
+    "fflate": "0.8.4",
+    "idb": "8.0.4",
+    "lucide-react": "1.76.0",
+    "papaparse": "5.7.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "saxes": "6.0.0",
+    "ssf": "0.11.2",
+    "sucrase": "3.35.1"
+  },
+  "devDependencies": {
+    "@duckdb/duckdb-wasm": "1.32.0",
+    "apache-arrow": "21.2.0",
+    "playwright-core": "1.66.0",
+    "prettier": "3.6.2",
+    "vite": "8.4.4"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

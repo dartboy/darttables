@@ -1,0 +1,91 @@
+import { query } from './query.js'
+import { tableWriter, convertedWorkbook } from './export.js'
+import Papa from 'papaparse'
+import { saveCopy } from './save.js'
+import { extract } from './extract.js'
+import { editor } from './edit.js'
+import { openBook } from './model.js'
+let book
+async function execute(request) {
+  const { action, file, id, format, i, rows, cols, history, cursor } = request
+  if (action === 'extract') return extract(book, request)
+  if (action === 'open') {
+    if (file && file.size > 128e6) throw Error('Workbook exceeds 128 MB')
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw Error('Invalid workbook')
+    let handle
+    if (!request.temporary) {
+      const root = await navigator.storage.getDirectory()
+      const folder = await (
+        await root.getDirectoryHandle('tables', { create: true })
+      ).getDirectoryHandle(id, { create: !!file })
+      handle = await folder.getFileHandle('original', { create: !!file })
+    }
+    const src = file || (await handle.getFile())
+    if (src.size > 128e6) throw Error('Workbook exceeds 128 MB')
+    book = openBook(new Uint8Array(await src.arrayBuffer()), format)
+    book.ensure(book.first, 60)
+    book.apply = editor(book)
+    book.apply(history, cursor)
+    if (file && handle) {
+      const out = await handle.createWritable()
+      try {
+        await out.write(file)
+        await out.close()
+      } catch (e) {
+        await out.abort().catch(() => {})
+        throw e
+      }
+    }
+    return { first: book.first, sheets: book.sheets.map(({ name, hidden }) => ({ name, hidden })) }
+  }
+  if (action === 'column') return Papa.unparse(query(book, request), { delimiter: '\t' })
+  if (['selection', 'query', 'values', 'hasChoice', 'projection', 'fit'].includes(action))
+    return query(book, request)
+  if (['save', 'convert', 'results'].includes(action)) {
+    let bytes, stale
+    if (action === 'results') {
+      const output = query(book, request)
+      stale = output.stale
+      if (format === 'xlsx') {
+        const writer = tableWriter(format)
+        writer.append(output.rows)
+        bytes = writer.finish()
+      } else
+        bytes = Papa.unparse(output.rows, {
+          delimiter: format === 'csv' ? ',' : '\t',
+          escapeFormulae: /^(?:[=@\t\r]|[+-](?!\d+(?:\.\d+)?$))/,
+        })
+    } else if (action === 'convert') bytes = convertedWorkbook(book)
+    else ({ bytes, stale } = saveCopy(book, request.acknowledged))
+    if (stale && !request.acknowledged) return { stale }
+    const dest = await request.handle.createWritable()
+    try {
+      await dest.write(bytes)
+      await dest.close()
+    } catch (e) {
+      await dest.abort().catch(() => {})
+      throw e
+    }
+    return {}
+  }
+  if (action === 'edit') {
+    book.apply(history, cursor)
+    return book.sheets[i].layout
+  }
+  if (action === 'view') {
+    const { cells } = book.viewport(i, rows, cols, request.cached)
+    return { cells }
+  }
+  if (action === 'load') {
+    const s = book.ensure(i, rows)
+    return { done: s.done, layout: s.layout }
+  }
+  throw Error('Unknown workbook request')
+}
+let chain = Promise.resolve()
+onmessage = ({ data }) => {
+  chain = chain
+    .then(() => execute(data))
+    .then((result) => postMessage({ seq: data.seq, result }))
+    .catch((e) => postMessage({ seq: data.seq, error: e.message }))
+}
