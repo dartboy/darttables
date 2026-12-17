@@ -28,6 +28,7 @@
   --shadow-small: 0 3px 12px #0002;
   --shadow-popover: 0 10px 36px #0003;
 
+  background: var(--bg);
   color-scheme: light;
   --primary-hover: #1c54b7;
   --on-primary: white;
@@ -50,7 +51,7 @@
   --success: #ddf4e6;
   --primary: #2563d4;
 }
-.app[data-theme='dark'] {
+:root[data-theme='dark'] {
   color-scheme: dark;
   --warning-text: #ffb759;
   --bg: #201f1e;

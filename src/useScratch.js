@@ -132,13 +132,20 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
     return publish(entries.current.map((e) => (e.id === item.id ? item : e)))
   }
   function modify(index, op, params = {}) {
+    if (op === 'close' && entry.tables.length === 1) {
+      notify('')
+      navigate({ page, entry: 'empty' })
+      return
+    }
     return run('Updating Scratchpad', async (build) => {
       // A close can immediately follow the save triggered by leaving the editor.
       const current = entries.current.find((item) => item.id === entry.id)
       const tables = current.tables.slice()
       if (op === 'close') {
-        tables.splice(1)
-        if (tables[0].matchColumn != null) tables[0] = { ...tables[0], matchColumn: 0 }
+        const keep = { ...tables[1 - index] }
+        if (keep.matchColumn != null) keep.matchColumn = 0
+        if (!index && !keep.custom) keep.name = keep.columns.length > 1 ? 'Pasted table 1' : 'Pasted list 1'
+        tables.splice(0, tables.length, keep)
       } else {
         const old = tables[index]
         const next =

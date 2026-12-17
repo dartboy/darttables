@@ -21,7 +21,35 @@ await browserTest('dist', async (p) => {
     )
   await wait('Available offline')
   try {
+    await p.evaluate(() => {
+      window.reads = 0
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          readText: async () => {
+            window.reads++
+            return 'test close'
+          },
+        },
+      })
+    })
+    await click('Scratchpad')
+    await wait('Paste a table')
+    assert.equal(await p.evaluate(() => window.reads), 0)
+    await click('Paste')
+    await wait('test close')
+    await click('Close list')
+    await wait('Paste a table')
+    assert.equal(await p.evaluate(() => window.reads), 1)
+    await click('History (1)')
+    await click('Open')
+    await wait('test close')
+    await p.keyboard.press('Control+z')
+    await wait('History (0)')
     await click('Compare lists')
+    await p.evaluate(() => {
+      delete navigator.clipboard
+    })
     await p.locator('textarea').first().focus()
     await paste('Leave native paste alone', 'textarea')
     assert.match(p.url(), /compare-lists$/)
@@ -104,7 +132,14 @@ await browserTest('dist', async (p) => {
     await result.getByText('Comparison', { exact: true }).click()
     await editor.waitFor({ state: 'hidden' })
     await wait('3 values', right)
-    await click('Close comparison')
+    assert.equal(await result.locator('.close-comparison').count(), 0)
+    await click('Close first list')
+    await p.locator('.compare-offer').waitFor()
+    await wait('Carol', left)
+    assert.equal(await right.count(), 0)
+    await click('Undo', p.locator('.wf-tabs'))
+    await wait('3 In both', result)
+    await click('Close second list')
     await p.locator('.compare-offer').waitFor()
     await click('Undo', p.locator('.wf-tabs'))
     await wait('3 In both', result)
@@ -161,6 +196,11 @@ await browserTest('dist', async (p) => {
     await wait('Bob', result)
     await p.getByLabel('Second list name').fill('Subscribers')
     await p.getByLabel('Second list name').press('Enter')
+    await wait('Not in Subscribers', result)
+    await click('Close first list')
+    await p.locator('.compare-offer').waitFor()
+    assert.equal(await p.getByLabel('Pasted name').inputValue(), 'Subscribers')
+    await click('Undo', p.locator('.wf-tabs'))
     await wait('Not in Subscribers', result)
     await click('Download', result)
     await click('Download CSV', result)
@@ -265,7 +305,7 @@ await browserTest('dist', async (p) => {
     await box.click()
     assert.equal(await editor.inputValue(), copied.replace(/\r/g, '') + '\n')
     await editor.press('Escape')
-    await click('Close comparison')
+    await click('Close second list')
     await p.locator('.compare-offer').waitFor()
     await paste('fast first')
     await paste('fast second')
@@ -294,8 +334,11 @@ await browserTest('dist', async (p) => {
         }),
       )
     }
-    await click('Close comparison')
+    await click('Close first table')
     await p.locator('.table-offer').waitFor()
+    await p.locator('.table-offer tbody tr:first-child').filter({ hasText: 'Pear' }).waitFor()
+    await click('Close table')
+    await wait('Paste a table')
     const extra = Array.from({ length: 105 }, (_, i) => '\n' + (10 + i) + '\tSame\tSame\tSame').join('')
     await paste('ID\tName\tPrice\tSize\n1\tApple\t3\tS\n2\tPear\t4\tM\n3\tPlum\t2\tL' + extra)
     await wait('109 rows · 4 columns')
@@ -329,7 +372,7 @@ await browserTest('dist', async (p) => {
     await top.getByLabel('First matching column').selectOption('1')
     await bottom.getByLabel('Second matching column').selectOption('2')
     await bottom.locator('td[data-status="match"]').filter({ hasText: 'Pear' }).waitFor()
-    await click('Close comparison')
+    await click('Close second table')
     await p.locator('.table-offer').waitFor()
     await click('Compare tables')
     assert.equal(await p.getByLabel('First matching column').inputValue(), '0')
@@ -371,7 +414,7 @@ await browserTest('dist', async (p) => {
       assert.equal(a.length, first.split('\t').length + 1)
       assert.equal(b.length, second.split('\t').length + 1)
       for (let i = 0; i <= 6; i++) assert.ok(Math.abs(a[i] - b[i]) < 1, 'Misaligned column ' + i)
-      await click('Close comparison')
+      await click('Close second table')
       await p.locator('.table-offer').waitFor()
     }
     assert.deepEqual(errors, [])

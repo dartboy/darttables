@@ -110,6 +110,20 @@ await browserTest('dist', async (p) => {
     assert.deepEqual(await column(3), ['2', '1'])
     await click('Settings')
     const theme = p.getByRole('switch', { name: 'Dark mode' })
+    async function checkTheme(mode) {
+      await p.locator(`html[data-theme="${mode}"] .app[data-theme="${mode}"]`).waitFor()
+      const colors = await p.evaluate(() => [
+        ...['html', 'body', '.app'].map(
+          (selector) => getComputedStyle(document.querySelector(selector)).backgroundColor,
+        ),
+        document.querySelector('meta[name="theme-color"]').content,
+      ])
+      assert.deepEqual(colors, Array(4).fill(mode === 'dark' ? 'rgb(32, 31, 30)' : 'rgb(248, 245, 238)'))
+    }
+    await p.emulateMedia({ colorScheme: 'light' })
+    await checkTheme('light')
+    await p.emulateMedia({ colorScheme: 'dark' })
+    await checkTheme('dark')
     assert.equal(await theme.isChecked(), true)
     await theme.uncheck()
     await click('Workbook')
@@ -132,10 +146,13 @@ await browserTest('dist', async (p) => {
     await p.context().setOffline(true)
     await p.reload()
     await visible('Edited')
-    assert.equal(await p.locator('.app').getAttribute('data-theme'), 'light')
+    await checkTheme('light')
     await click('Settings')
     await theme.check()
-    assert.equal(await p.locator('.app').getAttribute('data-theme'), 'dark')
+    await checkTheme('dark')
+    await p.emulateMedia({ colorScheme: 'light' })
+    await click('Use browser preference')
+    await checkTheme('light')
     await click('Workbook')
     await click('Download')
     await click('Download CSV')

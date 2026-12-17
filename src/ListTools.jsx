@@ -119,7 +119,6 @@ const blankList = { name: '', text: '' }
 export function CompareLists() {
   const [inputs, setInputs] = useState([blankList, blankList])
   const [deduplicate, setDeduplicate] = useState(true)
-  const [compared, setCompared] = useState(false)
   const lists = useMemo(
     () =>
       inputs.map(({ name, text }, i) => ({
@@ -128,12 +127,12 @@ export function CompareLists() {
       })),
     [inputs],
   )
-  const ready = lists.every((list) => list.values.length)
-  const rows = useMemo(
-    () => (compared && ready ? compareLists(lists, deduplicate) : []),
-    [compared, ready, lists, deduplicate],
-  )
-  const filtered = useListFilters(rows, 'In lists', membership)
+  const rows = useMemo(() => compareLists(lists, deduplicate), [lists, deduplicate])
+  const filtered = useListFilters(rows, 'Results', membership)
+  function showResults(event) {
+    const main = event.currentTarget.closest('main')
+    main.scrollTo({ top: main.scrollHeight, behavior: 'smooth' })
+  }
   function edit(index, patch) {
     setInputs(inputs.map((input, i) => (i === index ? { ...input, ...patch } : input)))
   }
@@ -180,20 +179,14 @@ export function CompareLists() {
           </button>
         </div>
         <div className="tools">
-          <button className="primary" disabled={!ready} onClick={() => setCompared(true)}>
+          <button className="primary" disabled={!rows.length} onClick={showResults}>
             Compare
           </button>
           <label>
             <input type="checkbox" checked={deduplicate} onChange={(e) => setDeduplicate(e.target.checked)} />{' '}
             Drop duplicates in each list
           </label>
-          <button
-            className="list-clear"
-            onClick={() => {
-              setInputs([blankList, blankList])
-              setCompared(false)
-            }}
-          >
+          <button className="list-clear" onClick={() => setInputs([blankList, blankList])}>
             Clear
           </button>
         </div>

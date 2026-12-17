@@ -195,7 +195,7 @@ function DownloadMenu({ sheet, perform }) {
     </Menu>
   )
 }
-function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks }) {
+function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks, close }) {
   const { modify, fail, workbook, perform } = api
   const [grid, show] = useState()
   const [contentWidth, setContentWidth] = useState()
@@ -210,6 +210,8 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks 
   const list = sheet.columns.length === 1
   const stacked = mode === 'tables' || mode === 'table-pair'
   const result = !!sheet.flags
+  const closeLabel =
+    'Close ' + (index ? 'second ' : mode === 'single' ? '' : 'first ') + (list ? 'list' : 'table')
   const preview = result ? editing.preview : null
   const stats = editing.index === index && editing.preview ? editing.preview.stats : sheet
   const duplicates = stats.unique < stats.values
@@ -221,7 +223,7 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks 
           .then((data) => {
             if (!live) return
             if (sheet.offset && sheet.offset >= data.total) change({ offset: 0 })
-            else show({ ...data, sheet })
+            else show({ ...data, sheet, mode })
           })
           .catch((e) => {
             if (live) fail(e.message)
@@ -233,7 +235,9 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks 
       live = false
       clearTimeout(timer)
     }
-  }, [sheet])
+  }, [sheet, mode])
+  // Keep the loaded rows visible while the same input slides into its solo position.
+  const moving = mode === 'single' && grid?.mode !== mode && grid?.sheet.id === sheet.id
   const open = (
     <button onClick={() => workbook(sheet)}>
       Open in Workbook <ArrowUpRight size={14} />
@@ -279,13 +283,13 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks 
             </select>
           </label>
         )}
-        {(result || (mode === 'tables' && !index)) && (
+        {!result && close && (
           <button
             className="close-comparison"
             disabled={!!api.busy}
-            title="Close comparison"
-            aria-label="Close comparison"
-            {...editing.close}
+            title={closeLabel}
+            aria-label={closeLabel}
+            {...editing.close(() => close(index))}
           >
             <CircleX size={19} />
           </button>
@@ -367,7 +371,7 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks 
           </OptionsMenu>
         </div>
       </div>
-      {grid?.sheet === sheet ? (
+      {grid?.sheet === sheet || moving ? (
         <Grid
           sheet={preview ? { ...sheet, offset: preview.offset } : sheet}
           grid={preview || grid}
@@ -444,6 +448,11 @@ function Tables({ api }) {
   const previous = React.useRef(mode)
   const [listWidth, setListWidth] = useState(280)
   const start = React.useRef()
+  const survivor = React.useRef()
+  function closePane(index) {
+    survivor.current = layout.current.querySelector('.pane-' + (1 - index))?.getBoundingClientRect()
+    return api.modify(index, 'close')
+  }
   function closeSecond() {
     const right = layout.current.querySelector('.scratch-pane:last-child')
     if (tables.length === 1)
@@ -453,6 +462,18 @@ function Tables({ api }) {
   }
   React.useLayoutEffect(() => {
     const node = layout.current
+    const rect = survivor.current
+    survivor.current = null
+    if (rect && mode === 'single' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const pane = node.querySelector('.pane-0')
+      const to = pane.getBoundingClientRect()
+      const timing = { duration: 300, easing: 'cubic-bezier(.22,.75,.24,1)' }
+      pane.animate(
+        [{ transform: `translate(${rect.left - to.left}px, ${rect.top - to.top}px)` }, { transform: 'none' }],
+        timing,
+      )
+      node.querySelector('.compare-offer').animate([{ opacity: 0 }, { opacity: 1 }], timing)
+    }
     const from = morph.current?.rect
     const label = morph.current?.label
     morph.current = null
@@ -556,7 +577,8 @@ function Tables({ api }) {
       />
     ) : (
       <Pane
-        key={i}
+        key={tables[i].id}
+        close={target === null ? closePane : null}
         index={i}
         marks={mode === 'tables' ? marks?.[i] : null}
         sheet={tables[i]}
@@ -602,7 +624,10 @@ export default function Scratchpad(api) {
         <button aria-pressed={!log} onClick={() => navigate({ page, entry: route.entry || history[0]?.id })}>
           Scratchpad
         </button>
-        <button aria-pressed={log} onClick={() => navigate({ page, tab: 'History', entry: entry?.id })}>
+        <button
+          aria-pressed={log}
+          onClick={() => navigate({ page, tab: 'History', entry: route.entry || entry?.id })}
+        >
           History ({history.length})
         </button>
         {!log && entry && (

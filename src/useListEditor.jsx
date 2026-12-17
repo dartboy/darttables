@@ -123,7 +123,7 @@ export function useListEditor(api, enabled) {
       }
     }
     setDraft(null)
-    if (next === 'close') await api.modify(0, 'close')
+    if (typeof next === 'function') await next()
     else if (next != null) open(next)
   }
   const protect = (e) => {
@@ -132,7 +132,7 @@ export function useListEditor(api, enabled) {
   return {
     preview: changed && !preview?.error ? preview : null,
     index,
-    close: { onMouseDown: protect, onClick: () => finish('close') },
+    close: (callback) => ({ onMouseDown: protect, onClick: () => finish(callback) }),
     controls(i) {
       if (!enabled || i === 2) return {}
       return {

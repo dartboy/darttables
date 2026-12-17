@@ -14,7 +14,7 @@ import { CompareLists, DropDuplicates } from './ListTools.jsx'
 import Viewer from './book/Viewer.jsx'
 import { client } from './book/client.js'
 import Grid, { forgetSheet } from './Grid.jsx'
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { job, read, save, stop } from './jobs.js'
 import Workflows, { PinSettings, WorkflowActions } from './Workflows.jsx'
@@ -25,9 +25,23 @@ import './style.css'
 const exclusive = (fn) => navigator.locks.request('maintenance', fn)
 const empty = { sheets: [], modules: {}, runs: [] }
 const picker = (name) => showSaveFilePicker({ suggestedName: name })
+const browserTheme = matchMedia('(prefers-color-scheme: dark)')
+function subscribeTheme(listener) {
+  browserTheme.addEventListener('change', listener)
+  return () => browserTheme.removeEventListener('change', listener)
+}
+function applyTheme(dark) {
+  const html = document.documentElement
+  html.dataset.theme = dark ? 'dark' : 'light'
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(html).backgroundColor
+}
+
 function App({ initial }) {
   const [state, set] = useState(initial),
     ref = useRef(initial)
+  const prefersDark = useSyncExternalStore(subscribeTheme, () => browserTheme.matches)
+  const darkMode = state.darkMode ?? prefersDark
+  useLayoutEffect(() => applyTheme(darkMode), [darkMode])
   const { route, navigate, go, openDocument, lastTable } = useNavigation(ref, update)
   const { page } = route
   const [error, fail] = useState(''),
@@ -265,7 +279,7 @@ function App({ initial }) {
   return (
     <div
       className="app"
-      data-theme={state.darkMode ? 'dark' : 'light'}
+      data-theme={darkMode ? 'dark' : 'light'}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
@@ -337,7 +351,7 @@ function App({ initial }) {
                 <Viewer
                   key={active}
                   initial={fresh.current.get(active)}
-                  dark={state.darkMode}
+                  dark={darkMode}
                   strip={strip}
                   join={join}
                   {...{ book, fail, update, add, perform, go, route, navigate, busy }}
@@ -587,10 +601,15 @@ function App({ initial }) {
                 <input
                   type="checkbox"
                   role="switch"
-                  checked={!!state.darkMode}
+                  checked={darkMode}
                   onChange={(e) => update({ darkMode: e.target.checked })}
                 />
               </label>
+              {state.darkMode == null ? (
+                <p>Following browser preference</p>
+              ) : (
+                <button onClick={() => update({ darkMode: null })}>Use browser preference</button>
+              )}
             </section>
           )}
           {page === 'Storage' && (
@@ -789,6 +808,7 @@ function Join({ sheet, tabs, output, perform }) {
     </details>
   )
 }
+applyTheme(browserTheme.matches)
 const root = createRoot(document.querySelector('#root'))
 if (!navigator.locks || !navigator.storage?.getDirectory)
   root.render(<p>Open DartTables on HTTPS or localhost in a desktop browser with local file storage.</p>)
@@ -797,11 +817,12 @@ else
     .request('workspace', { ifAvailable: true }, async (lock) => {
       if (!lock) return root.render(<p>DartTables is open in another tab. Close it and refresh here.</p>)
       const initial = (await read()) || empty
+      applyTheme(initial.darkMode ?? browserTheme.matches)
       const modules = { ...initial.modules, '@compare': compareCode }
       const catalog = { ...initial.catalog }
       if (!catalog['@compare']?.name || initial.modules['@compare'] !== compareCode)
         catalog['@compare'] = await job({ action: 'validate', file: '@compare', modules })
-      const next = { darkMode: true, ...initial, modules, catalog, ...pinState(initial, catalog) }
+      const next = { ...initial, modules, catalog, ...pinState(initial, catalog) }
       await save(next, initial)
       root.render(<App initial={next} />)
       await new Promise((resolve) => addEventListener('pagehide', resolve, { once: true }))
