@@ -334,9 +334,9 @@ function App({ initial }) {
           {navItem('Scratchpad')}
           {navItem('Closed sheets')}
           <div className="nav-label">Tools</div>
+          {navItem('Drop duplicates', 'Drop Duplicates')}
+          {navItem('Compare lists', 'Compare Lists')}
           {navItem('Compare CSVs')}
-          {navItem('Compare lists')}
-          {navItem('Drop duplicates')}
           <div className="nav-label">Workflows</div>
           {state.pins.filter((f) => state.catalog?.[f]?.name).map((f) => navItem(f, state.catalog[f].name))}
           {navItem('Custom Workflows')}

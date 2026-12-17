@@ -212,7 +212,7 @@ await browserTest('dist', async (p) => {
   await visible('1 of 2 rows')
   assert.deepEqual(await values(), ['b'])
   await copyRow('b\t2')
-  await click('Drop duplicates')
+  await click('Drop Duplicates')
   assert.deepEqual(await p.locator('.list-results .column-label').allTextContents(), [
     'Unique values',
     'Times seen',
@@ -276,7 +276,7 @@ await browserTest('dist', async (p) => {
   await click('Clear')
   assert.deepEqual(await values(), [])
   assert.equal(await p.locator('.list-results .column-label').count(), 2)
-  await click('Compare lists')
+  await click('Compare Lists')
   await p.getByLabel('List 2 values').fill('a')
   await visible('Not in List 1')
   await p.getByLabel('List 2 values').fill('')

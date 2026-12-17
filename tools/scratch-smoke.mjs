@@ -46,7 +46,7 @@ await browserTest('dist', async (p) => {
     await wait('test close')
     await p.keyboard.press('Control+z')
     await wait('History (0)')
-    await click('Compare lists')
+    await click('Compare Lists')
     await p.evaluate(() => {
       delete navigator.clipboard
     })
