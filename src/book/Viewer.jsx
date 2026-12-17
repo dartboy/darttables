@@ -96,10 +96,15 @@ export default function Viewer({
   })
   const facets = useMemo(
     () => ({
+      colorsFor: (column) => api.request('colors', { i, view, column }),
+      swatch: (color) => {
+        if (!dark || settings.original) return color || 'white'
+        return color ? darkStyle({ backgroundColor: color }).backgroundColor : 'var(--card)'
+      },
       valuesFor: (column, search, limit) => api.request('values', { i, view, column, search, limit }),
       hasChoice: (column, values) => api.request('hasChoice', { i, view, column, values }),
     }),
-    [i, view, api],
+    [i, view, api, dark, settings.original],
   )
   const [cells, setCells] = useState(new Map())
   const [draft, type] = useState(null)

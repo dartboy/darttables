@@ -227,6 +227,7 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
   }
   return {
     history,
+    savedTables: state.sheets.filter((sheet) => !sheet.source),
     entry,
     route,
     navigate,

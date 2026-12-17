@@ -17,5 +17,3 @@ This became pretty powerful for me and allowed me to complete work that used to 
 I hope you find some use for it. 
 
 Nick
-
-[LinkedIn](https://www.linkedin.com/in/nick-dart)

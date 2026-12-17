@@ -88,11 +88,15 @@ export function* conditions(sheet, skip) {
   }
   if (sheet.tableFilter?.length) yield { groups: sheet.tableFilter }
 }
-export function matches(sheet, skip, get = (row, i) => row[i]) {
+export function matches(sheet, skip, get = (row, i) => row[i], fill) {
   const tests = []
-  for (const [key, { values, exclude }] of Object.entries(sheet.columnFilters || {})) {
+  for (const [key, { values, exclude, colors }] of Object.entries(sheet.columnFilters || {})) {
     const i = Number(key)
     if (i === skip) continue
+    if (colors?.length && fill) {
+      const selected = new Set(colors)
+      tests.push((row) => selected.has(fill(row, i)))
+    }
     const set = new Set(values)
     if (set.size || exclude) tests.push((row) => set.has(get(row, i)) !== exclude)
   }

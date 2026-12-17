@@ -1,4 +1,7 @@
 import { browserTest } from './browser.mjs'
+import { openBook } from '../src/book/model.js'
+import { convertedWorkbook } from '../src/book/export.js'
+import { key } from '../src/book/core.js'
 import { fixture } from './fixtures.mjs'
 import assert from 'node:assert/strict'
 await browserTest('dist', async (p) => {
@@ -182,6 +185,46 @@ await browserTest('dist', async (p) => {
     await click('Reopen workbook')
     await expect('C2', 'Alex Smith')
     console.log('Stacks, joins and close recovery passed')
+
+    const colored = openBook(fixture('xlsx'), 'xlsx')
+    colored.styles[1] = { css: { backgroundColor: '#ff0000' } }
+    colored.ensure(0).cells.get(key(2, 1)).style = 1
+    await p.locator('#files').setInputFiles({
+      name: 'colors.xlsx',
+      buffer: Buffer.from(convertedWorkbook(colored)),
+      mimeType: 'application/octet-stream',
+    })
+    await expect('A2', 'Nick')
+    const openFilter = async (column) => {
+      await click('Column options for ' + column)
+      await click('Filter…')
+      await p.locator('.choices label').first().waitFor()
+    }
+    await openFilter('B')
+    assert.equal(await p.locator('.color-choices').count(), 0)
+    await p.keyboard.press('Escape')
+    await openFilter('A')
+    const squares = p.locator('.color-choices button')
+    assert.equal(await squares.count(), 2)
+    assert.equal(await squares.locator('svg').count(), 0)
+    const background = (node) => node.evaluate((el) => getComputedStyle(el).backgroundColor)
+    assert.equal(await background(squares.last()), await background(cell('B2')))
+    await click('#ff0000')
+    assert.equal(await squares.locator('svg').count(), 1)
+    await click('Apply')
+    await cell('A1').waitFor({ state: 'detached' })
+    await expect('A2', 'Nick')
+    await openFilter('A')
+    await click('#ff0000')
+    await click('No color')
+    await click('Apply')
+    await expect('A1', 'Name')
+    await cell('A2').waitFor({ state: 'detached' })
+    await openFilter('A')
+    await click('No color')
+    await click('Apply')
+    await expect('A2', 'Nick')
+    console.log('Cell color filters passed')
   } catch (e) {
     console.log((await p.locator('body').innerText()).slice(0, 700))
     throw e

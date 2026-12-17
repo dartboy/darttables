@@ -39,7 +39,7 @@ async function execute(request) {
     return { first: book.first, sheets: book.sheets.map(({ name, hidden }) => ({ name, hidden })) }
   }
   if (action === 'column') return Papa.unparse(query(book, request), { delimiter: '\t' })
-  if (['selection', 'query', 'values', 'hasChoice', 'projection', 'fit'].includes(action))
+  if (['selection', 'query', 'values', 'colors', 'hasChoice', 'projection', 'fit'].includes(action))
     return query(book, request)
   if (['save', 'convert', 'results'].includes(action)) {
     let bytes, stale

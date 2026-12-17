@@ -1,4 +1,4 @@
-import { ChevronDown, ArrowUp, ArrowDown, Funnel } from 'lucide-react'
+import { Check, ChevronDown, ArrowUp, ArrowDown, Funnel } from 'lucide-react'
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { job } from './jobs.js'
@@ -95,6 +95,52 @@ function Conditions({ groups, set, columns, preview }) {
   )
 }
 
+function ColorChoices({ rows, column, selected = [], update }) {
+  const [colors, show] = useState([])
+  const [error, fail] = useState('')
+  useEffect(() => {
+    let live = true
+    rows.colorsFor(column).then(
+      (items) => {
+        if (live) show(items)
+      },
+      (e) => {
+        if (live) fail(e.message)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [rows, column])
+  if (error) return <small role="alert">{error}</small>
+  if (!colors.length) return null
+  return (
+    <>
+      <strong>Cell color</strong>
+      <div className="filter-line color-choices">
+        {[...colors, ''].map((color) => {
+          const checked = selected.includes(color)
+          return (
+            <button
+              key={color}
+              aria-label={color || 'No color'}
+              title={color || 'No color'}
+              aria-pressed={checked}
+              style={{ backgroundColor: rows.swatch(color) }}
+              onClick={() =>
+                update({ colors: checked ? selected.filter((v) => v !== color) : [...selected, color] })
+              }
+            >
+              {checked && <Check size={17} strokeWidth={3} />}
+            </button>
+          )
+        })}
+      </div>
+      <hr />
+    </>
+  )
+}
+
 function Checklist({ sheet, column, rows, draft, update, setBusy }) {
   const [search, find] = useState(''),
     [limit, more] = useState(pageSize),
@@ -167,6 +213,7 @@ function Checklist({ sheet, column, rows, draft, update, setBusy }) {
   }
   return (
     <>
+      {rows?.colorsFor && <ColorChoices {...{ rows, column, update }} selected={draft.colors} />}
       <input
         type="search"
         aria-label="Search values"
@@ -393,7 +440,8 @@ export function FilterHeader({ sheet, rows, column, change, selectColumn, label,
   }
   function apply(draft) {
     const columnFilters = { ...sheet.columnFilters }
-    if (draft.values.length || draft.exclude || draft.groups.length) columnFilters[column] = draft
+    if (draft.values.length || draft.exclude || draft.groups.length || draft.colors?.length)
+      columnFilters[column] = draft
     else delete columnFilters[column]
     change({ columnFilters, offset: 0 })
   }

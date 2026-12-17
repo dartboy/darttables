@@ -169,7 +169,6 @@ export function scratchData(m, read) {
       rows = rows.map((row) => [row[m.column]])
     }
     const columns = letters(rows[0].length)
-    if (m.table && rows[0].length < 2) throw Error('Paste a table with at least two columns.')
     const name = (columns.length > 1 ? 'Pasted table ' : 'Pasted list ') + ((m.index ?? 0) + 1)
     if (m.workflowInput || m.table) {
       const first = m.headers ? rows.shift() : undefined

@@ -5,6 +5,7 @@ import { inputValue } from './edit.js'
 import Papa from 'papaparse'
 import { sortKey, compareKeys, matches, searchTest, hasFilters } from '../filters.js'
 import { key, letter } from './core.js'
+import { appearance } from './conditions.js'
 import { display } from './styles.js'
 
 // Index occupied cells only. A sparse worksheet may be a million rows tall.
@@ -65,6 +66,18 @@ export function query(book, { i, view = {}, action, column, search, limit, value
   const label = (c) => (header && get(header, c)) || letter(source(c))
   const isHeading = (r) => sections && headings.has(r) && r > header
   const data = (r) => r > header && !isHeading(r) && !hidden.has(r)
+  function fill(r, c) {
+    const v = cell(r, c)
+    const color = v && appearance(book, s, v, r, source(c))?.backgroundColor?.toLowerCase()
+    return color && color !== 'transparent' ? color : ''
+  }
+  if (action === 'colors') {
+    // Keep the whole column available even when a filter hides some colors.
+    const colors = new Set()
+    for (const r of rows) if (data(r)) colors.add(fill(r, column))
+    colors.delete('')
+    return [...colors]
+  }
   if (action === 'fit') {
     const merged = new Set(s.layout.merges.filter(([, c]) => c === source(column)).map(([r]) => r))
     const ctx = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(1, 1).getContext('2d')
@@ -89,7 +102,7 @@ export function query(book, { i, view = {}, action, column, search, limit, value
   }
   const join = action === 'projection'
   const facet = action === 'values'
-  const accept = matches(view, facet ? column : undefined, get)
+  const accept = matches(view, facet ? column : undefined, get, fill)
   const needle = view.filter?.toLowerCase()
   const passes = (r) =>
     accept(r) &&

@@ -127,3 +127,40 @@ test('dark mode keeps text legible over black and light highlights', () => {
     assert.ok((luminance(color) + 0.05) / (luminance(backgroundColor) + 0.05) >= 4.5)
   }
 })
+
+test('cell colors use effective fills and combine with values after reordering', () => {
+  const writer = tableWriter('xlsx')
+  writer.append([
+    ['Name', 'Score'],
+    ['A', '1'],
+    ['B', '2'],
+    ['C', '3'],
+    ['D', '4'],
+  ])
+  const book = openBook(writer.finish(), 'xlsx')
+  const s = book.ensure(0)
+  book.styles[1] = { css: { backgroundColor: '#FF0000' } }
+  book.styles[2] = { css: { backgroundColor: '#00ff00' } }
+  s.cells.get(key(1, 2)).style = 2
+  for (const r of [2, 3, 4]) s.cells.get(key(r, 2)).style = 1
+  s.cells.get(key(4, 2)).value = 3
+  book.diff = [{ backgroundColor: '#0000ff' }]
+  s.rules.push({ areas: [[4, 2, 4, 2]], op: 'equal', values: ['3'], style: 0 })
+  const run = (colors, extras = {}, values = []) =>
+    query(book, {
+      i: 0,
+      view: {
+        header: 1,
+        columnOrder: [1, 0],
+        columnFilters: { 0: { colors, values, exclude: false, groups: [] } },
+      },
+      ...extras,
+    })
+  assert.deepEqual(run([''], { action: 'colors', column: 0 }), ['#ff0000', '#0000ff'])
+  assert.deepEqual(run([], { action: 'colors', column: 1 }), [])
+  assert.deepEqual(run(['']).order, [1, 5])
+  assert.deepEqual(run(['#ff0000', '#0000ff']).order, [1, 2, 3, 4])
+  assert.deepEqual(run(['#ff0000', '']).order, [1, 2, 3, 5])
+  assert.deepEqual(run(['#ff0000'], {}, ['1', '4']).order, [1, 2])
+  assert.deepEqual(run(['#0000ff'], { action: 'values', column: 1, search: '' }), [['C', 1]])
+})

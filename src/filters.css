@@ -118,6 +118,26 @@ th .column-label {
 .filter-line small {
   margin-left: auto;
 }
+.color-choices {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.filter-editor .color-choices button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+  border-radius: 4px;
+}
+.color-choices button:hover {
+  outline: 2px solid var(--accent);
+}
+.color-choices svg {
+  color: white;
+  filter: drop-shadow(0 0 1px black) drop-shadow(0 0 1px black);
+}
 .choices {
   overflow: auto;
   max-height: min(200px, 30vh);

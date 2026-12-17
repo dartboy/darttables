@@ -583,7 +583,7 @@ function App({ initial }) {
               />
             )}
           </React.Activity>
-          {page === 'About' && <About />}
+          {page === 'About' && <About go={go} />}
           {page === 'Settings' && (
             <section>
               <h3>Workflow data</h3>

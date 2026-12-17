@@ -157,19 +157,29 @@ async function execute(m) {
   }
   if (action === 'scratch') {
     const { scratchData, describe, normalize } = await import('./scratch.js')
-    const result = scratchData(m, (i) => query(inputRows(i)))
-    if (result.choices) return result
-    const { rows, meta } = result
-    const stats = describe(rows, meta.columns.length)
+    let meta, stats
+    if (m.op === 'saved') {
+      const { name, columns } = inputs[0]
+      meta = { name, columns, custom: true, manual: true, saved: true }
+      // Rebuild contiguous row IDs and turn empty join cells into clipboard-style blanks.
+      schema(db, columns)
+      const fields = columns.map((_, i) => `coalesce(${field(i, inputs[0])},'')`)
+      run('INSERT INTO rows SELECT NULL,' + fields.join(',') + ' FROM s0.rows ORDER BY rid')
+      stats = columns.length === 1 ? describe(query('SELECT c0 FROM rows'), 1) : { count: db.changes() }
+    } else {
+      const result = scratchData(m, (i) => query(inputRows(i)))
+      if (result.choices) return result
+      meta = result.meta
+      stats = describe(result.rows, meta.columns.length)
+      await ingest(null, [meta.columns, ...result.rows])
+    }
     if (stats.unique < stats.values) {
       run('CREATE TABLE repeated(rid INTEGER PRIMARY KEY)')
       db.createFunction('normalized', (_, v) => normalize(v), { arity: 1, deterministic: true })
-    } else meta.repeated = false
-    await ingest(null, [meta.columns, ...rows])
-    if (stats.unique < stats.values)
       run(
         "INSERT INTO repeated SELECT rid FROM (SELECT rid, normalized(c0) AS k, count(*) OVER (PARTITION BY normalized(c0)) AS n FROM rows) WHERE k<>'' AND n>1",
       )
+    } else meta.repeated = false
     return { ...meta, ...stats, id: target }
   }
   if (action === 'copy') {

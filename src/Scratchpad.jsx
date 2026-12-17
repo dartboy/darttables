@@ -41,7 +41,7 @@ function History({ history, navigate, discard }) {
     </section>
   )
 }
-function Second({ index, modify, close, busy, table, promote }) {
+function Second({ index, modify, close, busy, table, promote, savedTables }) {
   const [headers, setHeaders] = useState(false)
   const kind = table ? 'table' : 'list'
   const [text, set] = useState('')
@@ -67,15 +67,37 @@ function Second({ index, modify, close, busy, table, promote }) {
         {table && (
           <label>
             <input type="checkbox" checked={headers} onChange={(e) => setHeaders(e.target.checked)} /> Use
-            first row as headers{promote && ' in both tables'}
+            first row as headers{promote && ' in pasted tables'}
           </label>
+        )}
+        {table && index === 1 && (
+          <select
+            aria-label="Use saved table"
+            value=""
+            disabled={!!busy || !savedTables.length}
+            title={savedTables.length ? 'Copy all rows with existing headers' : 'No saved Workbook tables'}
+            onChange={async (e) => {
+              const saved = savedTables.find((sheet) => sheet.id === e.target.value)
+              if (await modify(index, 'saved', { inputs: [saved], promoteFirst: promote && headers })) close()
+            }}
+          >
+            <option disabled value="">
+              Use saved table
+            </option>
+            {savedTables.map((sheet) => (
+              <option key={sheet.id} value={sheet.id}>
+                {sheet.name}
+                {sheet.closed && ' (closed)'}
+              </option>
+            ))}
+          </select>
         )}
         <button onClick={close}>Cancel</button>
       </div>
       <textarea
         aria-label={(index ? 'Paste a second ' : 'Paste a replacement ') + kind}
         autoFocus
-        placeholder={table ? 'Paste a table' : 'Paste values'}
+        placeholder={table ? 'Paste a table or list' : 'Paste values'}
         value={text}
         onKeyDown={(e) => {
           if (e.key === 'Escape') close()
@@ -207,8 +229,8 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
     [onContentWidth],
   )
   const change = (patch) => api.change(index, patch)
-  const list = sheet.columns.length === 1
   const stacked = mode === 'tables' || mode === 'table-pair'
+  const list = !stacked && sheet.columns.length === 1
   const result = !!sheet.flags
   const closeLabel =
     'Close ' + (index ? 'second ' : mode === 'single' ? '' : 'first ') + (list ? 'list' : 'table')
@@ -353,15 +375,17 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
             {open}
             {!result && (
               <>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={!!sheet.first}
-                    disabled={!sheet.first && !sheet.count}
-                    onChange={() => modify(index, 'header')}
-                  />{' '}
-                  Use first row as headers
-                </label>
+                {!sheet.saved && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!sheet.first}
+                      disabled={!sheet.first && !sheet.count}
+                      onChange={() => modify(index, 'header')}
+                    />{' '}
+                    Use first row as headers
+                  </label>
+                )}
                 {(mode === 'tables' || mode === 'compare') && (
                   <button onClick={() => second(index)}>Replace {stacked ? 'table' : 'list'}</button>
                 )}
@@ -573,6 +597,7 @@ function Tables({ api }) {
         index={i}
         close={closeSecond}
         modify={api.modify}
+        savedTables={api.savedTables}
         busy={api.busy}
       />
     ) : (
