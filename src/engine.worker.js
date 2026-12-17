@@ -62,7 +62,7 @@ async function ingest(file, rows) {
           count++
         }
       })
-      postMessage({ progress: count.toLocaleString() + ' rows' })
+      postMessage({ progress: count.toLocaleString() + ' rows', count })
     }
     if (!columns) throw Error('Empty file')
     return { columns, headers, count }

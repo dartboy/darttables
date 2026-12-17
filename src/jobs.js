@@ -121,7 +121,7 @@ export function job(request, onProgress) {
       if (heavy) cancel = () => reject(Error('Cancelled'))
       worker.onmessage = ({ data }) => {
         if (data.staging) return staging.push(data.staging)
-        if (data.progress) return onProgress?.(data.progress)
+        if (data.progress) return onProgress?.(data.progress, data.count)
         if (data.error) reject(Error(data.error))
         else resolve(data.result)
       }

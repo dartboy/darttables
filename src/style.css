@@ -649,7 +649,7 @@ section .theme {
   gap: var(--gap-small);
   font-weight: 500;
 }
-.wf-inputs label:has(input[type='checkbox']) {
+.wf-inputs > div > label:has(input[type='checkbox']) {
   flex-direction: row-reverse;
   align-items: center;
 }
@@ -657,6 +657,11 @@ section .theme {
   display: block;
   margin: 5px 0 0;
   font-size: var(--size-small);
+}
+.wf-inputs > div > small {
+  /* Let the control determine the field width, then wrap its help below it. */
+  contain: inline-size;
+  overflow-wrap: anywhere;
 }
 .wf-wide {
   width: 100%;
@@ -1230,6 +1235,9 @@ td[data-range-row]:focus,
   scroll-margin: 36px 0 0 76px;
 }
 
+.wf-inputs > div:has(> .wf-checks) {
+  flex: 1 1 320px;
+}
 .wf-inputs .wf-checks {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1237,10 +1245,13 @@ td[data-range-row]:focus,
   min-width: 0;
 }
 .wf-checks > div:last-child {
-  max-height: 230px;
-  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  column-gap: var(--gap);
 }
-.wf-checks label {
+.wf-inputs .wf-checks label {
+  flex-direction: row;
+  align-items: center;
   padding: 4px;
   overflow-wrap: anywhere;
 }

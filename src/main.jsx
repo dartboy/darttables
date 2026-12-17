@@ -65,6 +65,7 @@ function App({ initial }) {
     [offline, ready] = useState(false)
   const fresh = useRef(new Map())
   const sourceDrop = useRef(null)
+  const [sourceProgress, setSourceProgress] = useState(null)
   const active = route.active
   const { sheets, books = [] } = state,
     book = books.find((b) => b.id === active),
@@ -175,7 +176,11 @@ function App({ initial }) {
           continue
         }
         try {
-          const meta = await job({ action: 'import', target, file }, status)
+          const progress = assignment
+            ? (_, count) => setSourceProgress({ ...assignment, count })
+            : status
+          if (assignment) progress(null, 0)
+          const meta = await job({ action: 'import', target, file }, progress)
           const imported = {
             ...meta,
             bytes: file.size,
@@ -190,6 +195,8 @@ function App({ initial }) {
         } catch (e) {
           await job({ action: 'remove', sheet: { id: target } }).catch(() => {})
           throw e
+        } finally {
+          if (assignment) setSourceProgress(null)
         }
       }
     })
@@ -349,7 +356,7 @@ function App({ initial }) {
             {workflow && <WorkflowActions file={page} {...{ state, update }} />}
             {busy && (
               <>
-                <span role="status">{busy}</span>
+                {sourceProgress?.file !== page && <span role="status">{busy}</span>}
                 <button onClick={stop}>Cancel job</button>
               </>
             )}
@@ -612,6 +619,7 @@ function App({ initial }) {
                   busy,
                   importFiles,
                   sourceDrop,
+                  sourceProgress,
                 }}
               />
             )}

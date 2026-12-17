@@ -60,6 +60,7 @@ export default function WorkflowSources({
   perform,
   busy,
   sourceDrop,
+  sourceProgress,
   children,
 }) {
   const [target, choose] = useState()
@@ -139,6 +140,7 @@ export default function WorkflowSources({
               <tbody>
                 {rows.map((row) => {
                   const { role, label, sheet, missing } = row
+                  const loading = sourceProgress?.file === file && sourceProgress.role === role
                   return (
                     <tr
                       key={role}
@@ -149,10 +151,18 @@ export default function WorkflowSources({
                     >
                       <td>{label}</td>
                       <td>{sheet?.name || '—'}</td>
-                      <td>{sheet?.count.toLocaleString() ?? '—'}</td>
+                      <td>
+                        {loading ? (
+                          <span role="status">{sourceProgress.count.toLocaleString()}</span>
+                        ) : (
+                          sheet?.count.toLocaleString() ?? '—'
+                        )}
+                      </td>
                       <td>{sheet?.imported ? new Date(sheet.imported).toLocaleString() : '—'}</td>
                       <td>
-                        {!sheet ? (
+                        {loading ? (
+                          <span className="pill">Loading…</span>
+                        ) : !sheet ? (
                           <span className="pill warning">Missing</span>
                         ) : missing.length ? (
                           <details>

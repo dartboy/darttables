@@ -65,8 +65,8 @@ await browserTest('dist', async (p) => {
       'table.ts',
       `import {defineWorkflow,tableInput,text,textarea,month,select,number,checkboxList} from 'darttables'
       export default defineWorkflow({api:2,id:'table',name:'Table check',sources:{},tests:[()=>{}],
-      inputs:[tableInput('orders','Orders',{maxWidth:510,required:true}),text('city','City'),textarea('notes','Notes'),month('when','Date',{default:'current'}),
-        select('mode','Mode',{options:['a','b'],default:'a'}),number('n','Count',{default:0}),checkboxList('tags','Tags',{options:['X','Y'],default:['X']})],
+      inputs:[tableInput('orders','Orders',{maxWidth:510,required:true}),text('city','City',{help:'Enter the city where the order will be delivered, including any applicable district.'}),textarea('notes','Notes'),month('when','Date',{default:'current'}),
+        select('mode','Mode',{options:['a','b'],default:'a'}),number('n','Count',{default:0}),checkboxList('tags','Tags',{options:'ABCDEFGHIJKX'.split(''),default:['X']})],
       outputs:{tables:{Echo:{columns:['Code','Value']}}},
       async run(ctx){
         const t=ctx.tables.orders, out=ctx.output('Echo')
@@ -76,6 +76,22 @@ await browserTest('dist', async (p) => {
       }})`,
     )
     const box = p.getByPlaceholder('Paste table here')
+    const help = p.getByText(/Enter the city where/)
+    await help.waitFor()
+    await help.evaluate((el) => {
+      const width = el.parentElement.offsetWidth
+      el.style.display = 'none'
+      const withoutHelp = el.parentElement.offsetWidth
+      el.style.display = ''
+      if (width !== withoutHelp || el.scrollWidth > el.clientWidth) throw Error('Help should fit the field')
+    })
+    const tags = p.getByRole('group', { name: 'Tags' })
+    await tags.evaluate((group) => {
+      const [first, second] = group.querySelectorAll('label')
+      const list = first.parentElement
+      if (first.offsetLeft === second.offsetLeft || list.scrollHeight > list.clientHeight)
+        throw Error('Expected multiple columns without scrolling')
+    })
     await box.evaluate((el) => {
       const data = new DataTransfer()
       data.setData(
