@@ -879,13 +879,13 @@ export default function Workflows(props) {
         <h3>How to use custom workflows</h3>
         <p>Download the workflow guide and give it to an AI chatbot along with a request like this one.</p>
         <blockquote>
-          Read workflow_guide.md and create a workflow called Compare CSVs. Use two files with the same
+          Read workflow_guide.md and create a workflow called Reconcile Exports. Use two files with the same
           headers. Show unique rows in one table and rows in both files in another. Let me choose which
           columns determine a match and which to include in the output using scrollable lists of checkboxes.
         </blockquote>
         <p>
           Answer any questions about how your data should be handled. Review the resulting{' '}
-          <code>compare-csv.ts</code> file, then use Install files above. You can pin workflows to your
+          <code>reconcile-exports.ts</code> file, then use Install files above. You can pin workflows to your
           sidebar.
         </p>
       </section>

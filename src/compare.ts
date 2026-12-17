@@ -1,3 +1,4 @@
+// Legacy fixture for the workflow benchmark and SQL regression tests only.
 import { defineWorkflow, checkbox } from 'darttables'
 
 // SQLite BINARY orders UTF-8 text by Unicode scalar, unlike JS UTF-16 comparisons.

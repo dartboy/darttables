@@ -43,7 +43,9 @@ Run `npm run bench:spreadsheet` with Node 24, desktop Chrome and `ps` available.
 
 These local macOS measurements sample summed Chrome process resident memory every 100 ms. Shared pages can count multiple times. Figures include browser overhead and exclude the Node fixture generator. They measure the opening window only.
 
-## Compare CSVs
+## Legacy Compare CSVs workflow
+
+These measurements cover the retired workflow fixture. The Tools page uses Scratchpad’s table comparison.
 
 Run `npm run bench:compare -- 10000000 1000 100` for sparse changes, or `npm run bench:compare -- 1000000 1 1000` for wide records with every match changed. Arguments are row count, change interval and bytes per record. Each trial generates two temporary sorted CSVs with an ID, Price and context field. It checks the change counts, the first page's total and exported line count in isolated Chrome storage. Both fixtures also exercise a duplicate key, an addition and a removal.
 

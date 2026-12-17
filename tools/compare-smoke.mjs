@@ -1,91 +1,81 @@
 import { browserTest, clickControl } from './browser.mjs'
 import assert from 'node:assert/strict'
-const file = (name, csv) => ({ name, buffer: Buffer.from(csv), mimeType: 'text/csv' })
+
 await browserTest('dist', async (p) => {
-  p.setDefaultTimeout(7000)
+  p.setDefaultTimeout(8000)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   const click = (name) => clickControl(p, name)
-  const before = file(
-    'old.csv',
-    'ID,Name,Price,Time,Size\n001,Desk,10,11,2\n2,Lamp,8,7,2\n3,A,3,7,2\n4,B,5,8,2\n4,C,1,8,2\n,Null,1,0,2',
-  )
-  const after = file(
-    'new.csv',
-    'Time,Price,Name,id,New\n12,8,Light,2,3\n12,11,Table,001,4\n1,4,B,4,2\n2,12,New,5,1',
-  )
-  try {
-    await p.evaluate(() => {
-      window.showSaveFilePicker = async ({ suggestedName }) =>
-        (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true })
+  await p.locator('.pages').waitFor()
+  await p.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const req = indexedDB.open('workspace')
+      req.onsuccess = () => resolve(req.result)
     })
-    const exportRows = async (label, name) => {
-      await click(label)
-      await p.locator('[role=status]').waitFor({ state: 'hidden' })
-      const text = await p.evaluate(
-        async (n) =>
-          (await (await (await navigator.storage.getDirectory()).getFileHandle(n)).getFile()).text(),
-        name,
-      )
-      return text.trim().split('\r\n')
-    }
-    await click('Compare CSVs')
-    await click('Run')
-    await p.getByLabel('Upload Before').setInputFiles(before)
-    await p.getByText('6 rows · 5 columns').waitFor()
-    await p.getByLabel('Upload After').setInputFiles(after)
-    await click('+ ID')
-    await click('Continue →')
-    const role = (name, label) =>
-      p.getByRole('group', { name, exact: true }).getByRole('button', { name: label }).click()
-    await role('Time', 'Hide')
-    await role('Name', 'Context')
-    if (process.env.WORKFLOW_SCREENSHOTS) await p.screenshot({ path: '/tmp/compare-setup.png' })
-    await click('Compare files')
-    await p.locator('.grouped tbody').waitFor()
-    assert.deepEqual(await p.locator('.wf-metrics strong').allTextContents(), ['1', '1', '1', '1', '4'])
-    assert.equal(await p.locator('.grouped td[data-tone]').count(), 2)
-    if (process.env.WORKFLOW_SCREENSHOTS) await p.screenshot({ path: '/tmp/compare-results.png' })
-    await click('Price 1')
-    await p.getByText('1 matching record', { exact: true }).waitFor()
-    assert.equal(await p.locator('.grouped tbody tr').count(), 2)
-    assert.equal((await exportRows('Download Changes CSV', 'Changes.csv')).length, 5)
-    assert.deepEqual(await exportRows('Download filtered CSV', 'Changes.csv'), [
-      'Change,ID,Name,Price,Changed columns',
-      'Before,001,Desk,10,Price',
-      'After,001,Table,11,Price',
-    ])
-    await click('Clear filters')
-    await p.getByPlaceholder('Search records').fill('Table')
-    await p.getByText('1 matching record', { exact: true }).waitFor()
-    assert.equal(await p.locator('.grouped tbody tr').count(), 2)
-    await click('Needs Review (4)')
-    await p.getByText('Blank key', { exact: true }).waitFor()
-    assert.equal((await exportRows('Download Needs Review CSV', 'Needs Review.csv')).length, 5)
-    await p.reload()
-    await p.getByText('Blank key', { exact: true }).waitFor()
-    await p.getByText(/Change inputs/).click()
-    await click('Continue →')
-    assert.equal(
-      await p.getByRole('group', { name: 'Time' }).getByText('Hide').getAttribute('aria-pressed'),
-      'true',
-    )
-    await click('Use After as next Before')
-    assert.equal(await p.getByLabel('Before source').locator('option:checked').innerText(), 'new.csv')
-    await click('Workbook')
-    await p.locator('input[type=file]').first().setInputFiles(before)
-    await p.getByLabel('Filter rows', { exact: true }).fill('Desk')
-    await click('Actions')
-    await click('Compare with…')
-    await p.getByText('1 row · 5 columns').waitFor()
-    await p.getByLabel('Upload After').setInputFiles(before)
-    await click('Apply Before filters to After')
-    await p.getByText('Different filter scopes', { exact: false }).waitFor({ state: 'hidden' })
-    assert.equal(await p.getByText('1 row · 5 columns').count(), 2)
-    assert.deepEqual(errors, [])
-    console.log('Comparison smoke passed')
-  } catch (e) {
-    console.log((await p.locator('body').innerText()).slice(-1300))
-    throw e
-  }
+    const tx = db.transaction('state', 'readwrite')
+    const store = tx.objectStore('state')
+    store.put({ '@compare': 'legacy' }, 'modules')
+    store.put({ '@compare': { name: 'Compare CSVs' } }, 'catalog')
+    store.put(['@compare'], 'pins')
+    store.put(['@compare'], 'installed')
+    store.put({ '@compare': { before: 'test' } }, 'bindings')
+    await new Promise((resolve) => (tx.oncomplete = resolve))
+    db.close()
+  })
+  await p.reload()
+  await click('Custom Workflows')
+  assert.equal(await p.locator('.wf-picker').getByText('Compare CSVs').count(), 0)
+  assert.equal(await p.locator('.pages').getByText('Compare CSVs').count(), 1)
+  await click('Compare CSVs')
+  assert.equal(new URL(p.url()).hash, '#/compare-csvs')
+  const slots = p.locator('.csv-slot')
+  const top = p.locator('.pane-0')
+  const bottom = p.locator('.pane-1')
+  const changed = top.locator('td[data-status=different]')
+  assert.ok((await slots.first().boundingBox()).y < (await slots.last().boundingBox()).y)
+  await slots.last().evaluate((node) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'id\titem\n1\tpear\n2\tapricot')
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await bottom.getByText('pear', { exact: true }).waitFor()
+  await slots.first().evaluate((node) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['id,item\n1,apple\n3,peach'], 'before.csv'))
+    node.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
+  })
+  await changed.waitFor()
+  assert.equal(await changed.innerText(), 'apple')
+  assert.equal(await bottom.locator('td[data-status=missing]').count(), 2)
+  await p.reload()
+  await changed.waitFor()
+  await clickControl(top, 'Table options')
+  await click('Open in Workbook')
+  await p.locator('h1').filter({ hasText: 'Workbook' }).waitFor()
+  await click('Compare CSVs')
+  await click('Close second table')
+  await slots.locator('select').selectOption({ label: 'before.csv' })
+  await bottom.locator('td[data-status=match]').filter({ hasText: 'apple' }).waitFor()
+  await click('Undo')
+  await slots.waitFor()
+  await click('Undo')
+  await changed.waitFor()
+  await click('Close first table')
+  await click('Close second table')
+  await p.evaluate(() => {
+    window.sawPreview = false
+    new MutationObserver(() => {
+      if (document.body.innerText.includes('Preview of first 25 rows')) window.sawPreview = true
+    }).observe(document.body, { subtree: true, childList: true })
+  })
+  await p.getByLabel('Upload first table').setInputFiles({
+    name: 'big.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('id,item\n' + '1,apple\n'.repeat(150000)),
+  })
+  await top.getByText('apple', { exact: true }).first().waitFor()
+  assert.equal(await p.evaluate(() => window.sawPreview), true)
+  await click('Scratchpad')
+  await p.getByText('Paste a table', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
 })

@@ -22,6 +22,7 @@ export async function read(cleanup = false) {
   if (cleanup && state) {
     const keep = new Set(
       [
+        ...(state.csvComparison || []).flatMap((entry) => entry.tables.filter(Boolean)),
         ...(state.scratch || []).flatMap((entry) => entry.tables),
         ...Object.values(state.workflowTables || {}).flatMap(Object.values),
         ...state.sheets,
@@ -50,6 +51,20 @@ const perWorkflow = new Set([
   'bindings',
   'workflowIcons',
 ])
+// Keep source sheets, installed user workflows and past runs (including their code snapshots).
+export function retireComparison(state) {
+  const next = { ...state }
+  for (const key of perWorkflow) {
+    if (!Object.hasOwn(state[key] || {}, '@compare')) continue
+    next[key] = { ...state[key] }
+    delete next[key]['@compare']
+  }
+  for (const key of ['pins', 'installed']) {
+    if (state[key]?.includes('@compare')) next[key] = state[key].filter((file) => file !== '@compare')
+  }
+  return next
+}
+
 async function mergeWorkflows(records, key, before = {}, after = {}) {
   const latest = (await records.get(key)) || {}
   for (const file of Object.keys(before)) if (!Object.hasOwn(after, file)) delete latest[file]
@@ -121,7 +136,7 @@ export function job(request, onProgress) {
       if (heavy) cancel = () => reject(Error('Cancelled'))
       worker.onmessage = ({ data }) => {
         if (data.staging) return staging.push(data.staging)
-        if (data.progress) return onProgress?.(data.progress, data.count)
+        if (data.progress) return onProgress?.(data.progress, data.count, data.preview)
         if (data.error) reject(Error(data.error))
         else resolve(data.result)
       }

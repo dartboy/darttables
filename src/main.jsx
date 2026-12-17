@@ -1,8 +1,7 @@
-import compareCode from './compare.ts?raw'
 import { snapshot } from './pairedSources.js'
 import { SelectionMain } from './Selection.jsx'
 import { MakeList } from './Filters.jsx'
-import Scratchpad from './Scratchpad.jsx'
+import Scratchpad, { CompareCSVs } from './Scratchpad.jsx'
 import { useScratch } from './useScratch.js'
 import { Toolbar, Menu, OptionsMenu } from './Toolbar.jsx'
 import { sidebarIcon } from './icons.jsx'
@@ -16,7 +15,7 @@ import { client } from './book/client.js'
 import Grid, { forgetSheet } from './Grid.jsx'
 import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { appendRun, job, read, save, stop } from './jobs.js'
+import { appendRun, job, read, retireComparison, save, stop } from './jobs.js'
 import Workflows, { PinSettings, WorkflowActions } from './Workflows.jsx'
 import { pinState, linkedRoles, sourceChange } from './workflowState.js'
 import About from './About.jsx'
@@ -176,9 +175,7 @@ function App({ initial }) {
           continue
         }
         try {
-          const progress = assignment
-            ? (_, count) => setSourceProgress({ ...assignment, count })
-            : status
+          const progress = assignment ? (_, count) => setSourceProgress({ ...assignment, count }) : status
           if (assignment) progress(null, 0)
           const meta = await job({ action: 'import', target, file }, progress)
           const imported = {
@@ -269,13 +266,15 @@ function App({ initial }) {
     ref.current = { ...ref.current, workflowTables }
     set(ref.current)
   }
-  async function saveScratch(scratch) {
+  async function saveScratch(key, entries) {
     // Publish the new dataset references only after the metadata transaction commits.
-    await save({ scratch }, {})
-    ref.current = { ...ref.current, scratch }
+    await save({ [key]: entries }, {})
+    ref.current = { ...ref.current, [key]: entries }
     set(ref.current)
   }
-  const scratch = useScratch({ saveScratch, update, route, navigate, perform, fail, busy, add, state })
+  const scratchProps = { saveScratch, update, route, navigate, perform, fail, busy, add, state }
+  const scratch = useScratch(scratchProps)
+  const comparison = useScratch(scratchProps, true)
   const workflow = state.catalog?.[page]
   // Preserve unsaved form inputs when a paste temporarily takes over the page.
   const formRoute = page === 'Scratchpad' ? scratch.origin : route
@@ -322,6 +321,7 @@ function App({ initial }) {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
+        if (page === 'Compare CSVs') return fail('Drop the file on an empty table field.')
         if (sourceDrop.current) sourceDrop.current(e)
         else if (!busy) importFiles([...e.dataTransfer.files], page === 'Sources')
       }}
@@ -334,6 +334,7 @@ function App({ initial }) {
           {navItem('Scratchpad')}
           {navItem('Closed sheets')}
           <div className="nav-label">Tools</div>
+          {navItem('Compare CSVs')}
           {navItem('Compare lists')}
           {navItem('Drop duplicates')}
           <div className="nav-label">Workflows</div>
@@ -383,6 +384,7 @@ function App({ initial }) {
               {error} <button onClick={() => fail('')}>Dismiss</button>
             </div>
           )}
+          {page === 'Compare CSVs' && <CompareCSVs {...comparison} />}
           {page === 'Scratchpad' && <Scratchpad {...scratch} />}
           {page === 'Workbook' && (
             <>
@@ -859,11 +861,8 @@ else
       await workspaceGate(async () => {
         const initial = (await read(await alone())) || empty
         applyTheme(initial.darkMode ?? browserTheme.matches)
-        const modules = { ...initial.modules, '@compare': compareCode }
-        const catalog = { ...initial.catalog }
-        if (!catalog['@compare']?.name || initial.modules['@compare'] !== compareCode)
-          catalog['@compare'] = await job({ action: 'validate', file: '@compare', modules })
-        const next = { ...initial, modules, catalog, ...pinState(initial, catalog) }
+        const next = retireComparison(initial)
+        Object.assign(next, pinState(next))
         await save(next, initial)
         root.render(<App initial={next} />)
       })

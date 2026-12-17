@@ -40,6 +40,7 @@ const pages = {
   Workbook: Table2,
   Scratchpad: ClipboardList,
   'Closed sheets': Archive,
+  'Compare CSVs': FileSpreadsheet,
   'Compare lists': GitCompareArrows,
   'Drop duplicates': CopyMinus,
   'Custom Workflows': Boxes,

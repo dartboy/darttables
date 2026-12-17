@@ -4,14 +4,29 @@ import { useEditHistory } from './useEditHistory.js'
 import { letter } from './book/core.js'
 import { forgetSheet } from './Grid.jsx'
 
-const page = 'Scratchpad'
+const emptyPair = [{ id: 'comparison', tables: [null, null] }]
 const ownsPaste = (node) =>
   node?.isContentEditable ||
   node?.closest?.(
     'input:not([type=checkbox],[type=radio],[type=button]),textarea,select,[role=textbox],[role=dialog],dialog',
   )
 
-const ids = (entries) => new Set(entries.flatMap((e) => e.tables.map((t) => t.id)))
+export function readPaste(e) {
+  if (
+    e.defaultPrevented ||
+    ownsPaste(document.activeElement) ||
+    ownsPaste(e.target) ||
+    document.querySelector('dialog[open],[role=dialog][aria-modal=true]') ||
+    (e.clipboardData?.files.length && !e.clipboardData.types.includes('text/html'))
+  )
+    return
+  const text = e.clipboardData?.getData('text/plain')
+  if (!text?.trim()) return
+  e.preventDefault()
+  return text
+}
+
+const ids = (entries) => new Set(entries.flatMap((e) => e.tables.filter(Boolean).map((t) => t.id)))
 const remove = (id) => {
   forgetSheet(id)
   // Exclusive startup cleanup retries interrupted removals.
@@ -27,18 +42,24 @@ function updateFlags(old, next) {
   return { ...old, ...next, columns: old.columns, columnFilters }
 }
 
-export function useScratch({ saveScratch, update, route, navigate, perform, fail, busy, add, state }) {
-  const history = state.scratch || []
+export function useScratch(
+  { saveScratch, update, route, navigate, perform, fail, busy, add, state },
+  comparing = false,
+) {
+  const page = comparing ? 'Compare CSVs' : 'Scratchpad'
+  const key = comparing ? 'csvComparison' : 'scratch'
+  const history = state[key] || (comparing ? emptyPair : [])
+  const [preview, setPreview] = useState(null)
   const entries = useRef(history)
   const [trail, setTrail] = useState({ past: [], future: [] })
   const [notice, notify] = useState('')
   const lock = useRef(false)
   const active = route.page === page && route.tab !== 'History'
-  const entry = route.entry ? history.find((e) => e.id === route.entry) : history[0]
+  const entry = !comparing && route.entry ? history.find((e) => e.id === route.entry) : history[0]
   const session = active && !!entry && entry.id === trail.id
   // Pin the sidebar's generic route to the current entry before the next paste.
   useEffect(() => {
-    if (active && !route.entry && entry) navigate({ page, entry: entry.id }, true)
+    if (!comparing && active && !route.entry && entry) navigate({ page, entry: entry.id }, true)
   }, [active, route.entry, entry?.id])
   const undo = session && (trail.past.length || trail.origin)
   const redo = session && trail.future.length
@@ -61,18 +82,21 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
     const build = async (request) => {
       const target = crypto.randomUUID()
       staged.add(target)
-      return job({ action: 'scratch', target, ...request })
+      return job({ action: 'scratch', target, ...request }, (_, count, data) => {
+        if (data) setPreview({ ...data, index: request.index })
+      })
     }
     try {
       return await perform(label, () => fn(build))
     } finally {
       const keep = ids(entries.current)
       for (const id of staged) if (!keep.has(id)) remove(id)
+      setPreview(null)
       lock.current = false
     }
   }
   async function publish(next) {
-    await saveScratch(next)
+    await saveScratch(key, next)
     entries.current = next
   }
   function paste(load, name) {
@@ -101,23 +125,15 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
     paste(() => pending[0])
   }, [pending, busy])
   useEffect(() => {
+    if (comparing || route.page === 'Compare CSVs') return
     function handle(e) {
-      if (
-        e.defaultPrevented ||
-        ownsPaste(document.activeElement) ||
-        ownsPaste(e.target) ||
-        document.querySelector('dialog[open],[role=dialog][aria-modal=true]') ||
-        (e.clipboardData?.files.length && !e.clipboardData.types.includes('text/html'))
-      )
-        return
-      const text = e.clipboardData?.getData('text/plain')
-      if (!text?.trim()) return
-      e.preventDefault()
+      const text = readPaste(e)
+      if (!text) return
       queue((items) => [...items, text])
     }
     window.addEventListener('paste', handle)
     return () => window.removeEventListener('paste', handle)
-  }, [])
+  }, [route.page])
   function change(index, patch) {
     if (lock.current) return
     const next = entries.current.map((e) =>
@@ -126,7 +142,7 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
         : e,
     )
     entries.current = next
-    update({ scratch: next })
+    update({ [key]: next })
   }
   function replace(item) {
     return publish(entries.current.map((e) => (e.id === item.id ? item : e)))
@@ -137,11 +153,12 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
       navigate({ page, entry: 'empty' })
       return
     }
-    return run('Updating Scratchpad', async (build) => {
+    return run(op === 'file' ? 'Opening file' : 'Updating ' + page, async (build) => {
       // A close can immediately follow the save triggered by leaving the editor.
       const current = entries.current.find((item) => item.id === entry.id)
       const tables = current.tables.slice()
-      if (op === 'close') {
+      if (op === 'close' && comparing) tables[index] = null
+      else if (op === 'close') {
         const keep = { ...tables[1 - index] }
         if (keep.matchColumn != null) keep.matchColumn = 0
         if (!index && !keep.custom) keep.name = keep.columns.length > 1 ? 'Pasted table 1' : 'Pasted list 1'
@@ -151,7 +168,7 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
         const next =
           op === 'metadata'
             ? { ...old, ...params }
-            : await build({ op, index, inputs: op === 'paste' ? [] : [old], ...params })
+            : await build({ op, index, inputs: op === 'paste' || op === 'file' ? [] : [old], ...params })
         if (next.choices) return next
         tables[index] = next
         if (params.promoteFirst) tables[0] = await build({ op: 'header', inputs: [tables[0]] })
@@ -181,7 +198,7 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
   function step(action) {
     const back = action === 'undo'
     if (back ? !undo : !redo) return
-    return run('Restoring Scratchpad', async () => {
+    return run('Restoring ' + page, async () => {
       const from = back ? 'past' : 'future',
         to = back ? 'future' : 'past'
       if (trail[from].length) {
@@ -226,6 +243,7 @@ export function useScratch({ saveScratch, update, route, navigate, perform, fail
     })
   }
   return {
+    preview,
     history,
     savedTables: state.sheets.filter((sheet) => !sheet.source),
     entry,

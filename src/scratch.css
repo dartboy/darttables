@@ -487,3 +487,17 @@
 .scratch:has(.table-offer) > .scratch-toast {
   bottom: 90px;
 }
+.csv-layout .csv-slot {
+  display: grid;
+  align-self: start;
+  gap: 8px;
+}
+.csv-slot:focus-within {
+  border-color: var(--accent);
+}
+.csv-layout:has(.csv-slot:last-child) {
+  grid-template-rows: minmax(235px, 1fr) auto;
+}
+.csv-layout:has(.csv-slot:first-child) {
+  grid-template-rows: auto minmax(235px, 1fr);
+}

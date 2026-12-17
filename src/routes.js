@@ -7,6 +7,7 @@ const pages = [
   'Custom Workflows',
   'History',
   'Closed sheets',
+  'Compare CSVs',
   'Compare lists',
   'Drop duplicates',
   'Storage',
@@ -50,6 +51,7 @@ export function resolveRoute(hash, state) {
     return documentRoute(state)
   }
   const [kind, id, section, n] = parts
+  if (kind === 'workflows' && id === '@compare') return { page: 'Compare CSVs' }
   if (kind === 'scratchpad')
     return { page: 'Scratchpad', ...(id === 'history' ? { tab: 'History' } : id ? { entry: id } : {}) }
   if (kind === 'tables' && parts.length === 2 && state.sheets.some((s) => s.id === id))

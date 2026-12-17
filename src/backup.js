@@ -35,7 +35,7 @@ export async function backup(handle, state) {
     await writePart(out, bytes)
   }
   try {
-    await header({ format: 'DartTables-1', state: { ...state, scratch: undefined } })
+    await header({ format: 'DartTables-1', state: { ...state, scratch: undefined, csvComparison: undefined } })
     const root = await navigator.storage.getDirectory()
     for (const id of ids(state)) {
       const folder = await (await root.getDirectoryHandle('tables')).getDirectoryHandle(id)

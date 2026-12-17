@@ -41,7 +41,7 @@ function schema(d, columns) {
 function* batches(rows) {
   for (let n = 0; n < rows.length; n += 2000) yield rows.slice(n, n + 2000)
 }
-async function ingest(file, rows) {
+async function ingest(file, rows, preview = false) {
   let columns,
     headers,
     stmt,
@@ -52,6 +52,7 @@ async function ingest(file, rows) {
       if (!columns && data.length) {
         headers = data.shift()
         columns = labels(headers)
+        if (preview) postMessage({ progress: 'Opening CSV', preview: { columns, rows: data.slice(0, 25) } })
         schema(db, columns)
         stmt = db.prepare('INSERT INTO rows VALUES (NULL,' + columns.map(() => '?').join(',') + ')')
       }
@@ -156,8 +157,20 @@ async function execute(m) {
     return tableComparison(inputs, Array.from(rows(0)), rows(1))
   }
   if (action === 'scratch') {
-    const { scratchData, describe, normalize } = await import('./scratch.js')
+    const { scratchData, describe, normalize, letters } = await import('./scratch.js')
     let meta, stats
+    if (m.op === 'file') {
+      const { columns, headers, count } = await ingest(m.file, null, m.file.size >= 1024 * 1024)
+      return {
+        id: target,
+        name: m.file.name,
+        custom: true,
+        columns,
+        first: headers,
+        previous: letters(columns.length),
+        count,
+      }
+    }
     if (m.op === 'saved') {
       const { name, columns } = inputs[0]
       meta = { name, columns, custom: true, manual: true, saved: true }

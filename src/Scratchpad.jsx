@@ -6,6 +6,7 @@ import Grid from './Grid.jsx'
 import { letter } from './book/core.js'
 import { job } from './jobs.js'
 import { useListEditor } from './useListEditor.jsx'
+import { readPaste } from './useScratch.js'
 import './scratch.css'
 
 const page = 'Scratchpad'
@@ -41,6 +42,30 @@ function History({ history, navigate, discard }) {
     </section>
   )
 }
+function SavedTable({ savedTables, busy, onSelect, label = 'Use saved table' }) {
+  return (
+    <select
+      aria-label={label}
+      value=""
+      disabled={!!busy || !savedTables.length}
+      title={savedTables.length ? 'Copy all rows with existing headers' : 'No saved Workbook tables'}
+      onChange={(e) => {
+        const saved = savedTables.find((sheet) => sheet.id === e.target.value)
+        onSelect(saved)
+      }}
+    >
+      <option disabled value="">
+        Use saved table
+      </option>
+      {savedTables.map((sheet) => (
+        <option key={sheet.id} value={sheet.id}>
+          {sheet.name}
+          {sheet.closed && ' (closed)'}
+        </option>
+      ))}
+    </select>
+  )
+}
 function Second({ index, modify, close, busy, table, promote, savedTables }) {
   const [headers, setHeaders] = useState(false)
   const kind = table ? 'table' : 'list'
@@ -71,26 +96,13 @@ function Second({ index, modify, close, busy, table, promote, savedTables }) {
           </label>
         )}
         {table && index === 1 && (
-          <select
-            aria-label="Use saved table"
-            value=""
-            disabled={!!busy || !savedTables.length}
-            title={savedTables.length ? 'Copy all rows with existing headers' : 'No saved Workbook tables'}
-            onChange={async (e) => {
-              const saved = savedTables.find((sheet) => sheet.id === e.target.value)
+          <SavedTable
+            savedTables={savedTables}
+            busy={busy}
+            onSelect={async (saved) => {
               if (await modify(index, 'saved', { inputs: [saved], promoteFirst: promote && headers })) close()
             }}
-          >
-            <option disabled value="">
-              Use saved table
-            </option>
-            {savedTables.map((sheet) => (
-              <option key={sheet.id} value={sheet.id}>
-                {sheet.name}
-                {sheet.closed && ' (closed)'}
-              </option>
-            ))}
-          </select>
+          />
         )}
         <button onClick={close}>Cancel</button>
       </div>
@@ -436,8 +448,8 @@ function useTableComparison(tables, fail) {
   const [a, b] = tables
   // View changes (search, sort, paging) leave the underlying datasets intact.
   const inputs = React.useMemo(
-    () => (tables.length === 2 ? tables : null),
-    [tables.length, a.id, a.columns, a.matchColumn, b?.id, b?.columns, b?.matchColumn],
+    () => (tables.length === 2 && a && b ? tables : null),
+    [tables.length, a?.id, a?.columns, a?.matchColumn, b?.id, b?.columns, b?.matchColumn],
   )
   const [result, setResult] = useState()
   useEffect(() => {
@@ -640,8 +652,21 @@ function Tables({ api }) {
     </div>
   )
 }
+function HistoryButtons({ undo, redo, busy, step }) {
+  return (
+    <>
+      {' '}
+      <button title="Undo" aria-label="Undo" disabled={!undo || !!busy} onClick={() => step('undo')}>
+        <Undo2 size={16} />
+      </button>
+      <button title="Redo" aria-label="Redo" disabled={!redo || !!busy} onClick={() => step('redo')}>
+        <Redo2 size={16} />
+      </button>
+    </>
+  )
+}
 export default function Scratchpad(api) {
-  const { entry, history, route, navigate, step, undo, redo, notice, busy, paste } = api
+  const { entry, history, route, navigate, step, undo, notice, busy, paste } = api
   const log = route.tab === 'History'
   return (
     <div className="wf scratch">
@@ -657,12 +682,7 @@ export default function Scratchpad(api) {
         </button>
         {!log && entry && (
           <>
-            <button title="Undo" aria-label="Undo" disabled={!undo || !!busy} onClick={() => step('undo')}>
-              <Undo2 size={16} />
-            </button>
-            <button title="Redo" aria-label="Redo" disabled={!redo || !!busy} onClick={() => step('redo')}>
-              <Redo2 size={16} />
-            </button>
+            <HistoryButtons {...api} />
           </>
         )}
       </nav>
@@ -694,6 +714,163 @@ export default function Scratchpad(api) {
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+function ComparisonSlot({ api, index, load, cancel }) {
+  const label = index ? 'Second table' : 'First table'
+  const { busy, preview, savedTables, fail } = api
+  if (preview?.index === index)
+    return (
+      <div className="scratch-pane">
+        <strong>
+          Opening {label.toLowerCase()} · Preview of first {preview.rows.length} rows
+        </strong>
+        <div className="grid">
+          <table>
+            <thead>
+              <tr>
+                {preview.columns.map((c, i) => (
+                  <th key={i}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {preview.rows.map((row, i) => (
+                <tr key={i}>
+                  {row.map((v, j) => (
+                    <td key={j}>{v}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )
+  function upload(files) {
+    if (files.length !== 1 || !/\.(csv|tsv)$/i.test(files[0].name))
+      return fail('Choose one CSV or TSV file per table.')
+    load(index, 'file', { file: files[0] })
+  }
+  return (
+    <div
+      className="paired-slot scratch-pane csv-slot"
+      tabIndex={0}
+      role="group"
+      aria-label={label}
+      onDrop={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        upload(e.dataTransfer.files)
+      }}
+      onPaste={(e) => {
+        const text = e.clipboardData.getData('text/plain')
+        if (text.trim()) {
+          e.preventDefault()
+          load(index, 'paste', { text })
+        }
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget || e.target.matches('strong,span')) e.currentTarget.focus()
+      }}
+    >
+      <strong>{label}</strong>
+      <SavedTable
+        label={'Use saved table for ' + label.toLowerCase()}
+        savedTables={savedTables}
+        busy={busy}
+        onSelect={(sheet) => load(index, 'saved', { inputs: [sheet] })}
+      />
+      <span className="muted">Drop a CSV here or paste cells</span>
+      <div className="tools">
+        <label className="wf-upload">
+          Choose file
+          <input
+            type="file"
+            accept=".csv,.tsv"
+            aria-label={'Upload ' + label.toLowerCase()}
+            disabled={!!busy}
+            onChange={(e) => {
+              if (e.target.files.length) upload(e.target.files)
+              e.target.value = ''
+            }}
+          />
+        </label>
+        <button
+          disabled={!!busy}
+          onClick={async () => {
+            try {
+              load(index, 'paste', { text: await navigator.clipboard.readText() })
+            } catch {
+              fail('Click the drop field and paste with your keyboard.')
+            }
+          }}
+        >
+          Paste
+        </button>
+        {cancel && (
+          <button disabled={!!busy} onClick={cancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function CompareCSVs(api) {
+  const { tables } = api.entry
+  const [target, replace] = useState(null)
+  const editing = useListEditor(api, false)
+  const marks = useTableComparison(tables, api.fail)
+  const full = tables.every(Boolean) && target === null
+  async function load(index, op, params) {
+    if (await api.modify(index, op, { ...params, table: true, headers: true })) replace(null)
+  }
+  useEffect(() => {
+    function paste(e) {
+      const index = target ?? tables.findIndex((t) => !t)
+      if (index < 0) return
+      const text = readPaste(e)
+      if (text) load(index, 'paste', { text })
+    }
+    window.addEventListener('paste', paste)
+    return () => window.removeEventListener('paste', paste)
+  })
+  return (
+    <div className="wf scratch">
+      <nav className="wf-tabs" aria-label="Compare CSVs">
+        <span className="muted">First row used as headers · Change in Table options</span>
+        <HistoryButtons {...api} />
+      </nav>
+      <div
+        className={'scratch-layout csv-layout ' + (full ? 'tables' : 'table-pair')}
+        style={{ '--max-columns': Math.max(1, ...tables.map((t) => t?.columns.length || 0)) }}
+      >
+        {tables.map((sheet, index) =>
+          sheet && index !== target ? (
+            <Pane
+              key={sheet.id}
+              api={api}
+              sheet={sheet}
+              index={index}
+              mode={full ? 'tables' : 'table-pair'}
+              marks={full ? marks?.[index] : null}
+              editing={editing}
+              close={target === null ? (i) => api.modify(i, 'close') : null}
+              second={replace}
+            />
+          ) : (
+            <ComparisonSlot
+              key={index}
+              {...{ api, index, load }}
+              cancel={sheet ? () => replace(null) : null}
+            />
+          ),
+        )}
+      </div>
     </div>
   )
 }
