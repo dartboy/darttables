@@ -24,7 +24,7 @@ export default function About({ go }) {
           <ClipboardList size={36} aria-hidden="true" />
           <div>
             <h3>Paste a table</h3>
-            Copy cells from a spreadsheet and paste outside a text field to see them in Scratchpad.
+            Copy cells from a spreadsheet and paste anywhere to open in Scratchpad.
           </div>
         </div>
         <div>

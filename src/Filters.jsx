@@ -431,7 +431,7 @@ function ColumnMenu({ anchor, close, filter, sheet, column, change, loadColumn }
   )
 }
 
-export function FilterHeader({ sheet, rows, column, change, selectColumn, label, loadColumn, onRename }) {
+export function FilterHeader({ sheet, rows, column, change, selectColumn, loadColumn, onRename }) {
   const [anchor, open] = useState(null)
   const [editing, edit] = useState(false)
   function close() {
@@ -466,7 +466,7 @@ export function FilterHeader({ sheet, rows, column, change, selectColumn, label,
         }
         onClick={(e) => selectColumn(column, e)}
       >
-        {label ?? name}
+        {name}
         {sheet.sort === column && <span aria-hidden="true">{sheet.desc ? ' ↓' : ' ↑'}</span>}
       </button>
       <button

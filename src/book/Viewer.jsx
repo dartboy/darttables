@@ -645,7 +645,6 @@ export default function Viewer({
                   column={b - 1}
                   rows={facets}
                   change={change}
-                  label={letter(sourceCol(b))}
                   loadColumn={() => api.request('column', { i, view, column: b - 1 })}
                   selectColumn={(_, ev) => {
                     const first = (view.header || 0) + 1
@@ -751,11 +750,19 @@ export default function Viewer({
           ))}
         </Menu>
         <OptionsMenu name="Sheet options">
-          <button disabled={!source(r)} onClick={() => change({ header: view.header ? 0 : source(r) })}>
-            {view.header
-              ? 'Clear header (row ' + view.header + ')'
-              : 'Use row ' + (source(r) || '') + ' as header'}
-          </button>
+          <label>
+            <input
+              type="checkbox"
+              checked={view.header === 1}
+              onChange={(e) => change({ header: e.target.checked ? 1 : 0 })}
+            />{' '}
+            Use first row as headers
+          </label>
+          {view.header > 1 ? (
+            <button onClick={() => change({ header: 0 })}>Clear header (row {view.header})</button>
+          ) : source(r) > 1 ? (
+            <button onClick={() => change({ header: source(r) })}>Use row {source(r)} as header</button>
+          ) : null}
           {hasSections && (
             <label>
               <input
