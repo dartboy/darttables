@@ -1,4 +1,4 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import { fixture } from './fixtures.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -14,7 +14,7 @@ await browserTest('dist', async (p) => {
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('dialog', (d) => d.accept())
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   const tab = (name) => p.locator('nav').getByRole('button', { name, exact: true }).click()
   const visible = (text) => p.getByText(text, { exact: true }).first().waitFor()
   const install = (...files) => p.locator('input[type=file]').first().setInputFiles(files)
@@ -57,7 +57,7 @@ await browserTest('dist', async (p) => {
   await p.reload()
   await visible('Check codes')
   await p.locator('.app[data-theme=dark]').waitFor()
-  const buttons = await p.locator('aside button').allTextContents()
+  const buttons = await p.locator('.pages a').allTextContents()
   assert.deepEqual(buttons, [
     'Workbook',
     'Scratchpad',

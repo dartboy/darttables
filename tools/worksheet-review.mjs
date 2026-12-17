@@ -1,4 +1,4 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +15,7 @@ await browserTest('dist', async (p) => {
     await p.waitForTimeout(300)
     await p.screenshot({ path: join(output, name + '.png') })
   }
-  const click = (name) => p.getByRole('button', { name, exact: true }).click()
+  const click = (name) => clickControl(p, name)
   await p.evaluate(() => {
     window.showSaveFilePicker = async () =>
       (await navigator.storage.getDirectory()).getFileHandle('review.xlsx', { create: true })

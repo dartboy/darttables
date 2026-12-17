@@ -39,9 +39,17 @@ export function useNavigation(ref, update, publish, fail) {
   function openDocument(id = ref.current.active, replace = false) {
     navigate(documentRoute(ref.current, id, worksheets.current.get(id)), replace)
   }
+  function pageRoute(page) {
+    const state = ref.current
+    return page === 'Workbook'
+      ? documentRoute(state, state.active, worksheets.current.get(state.active))
+      : { page, tab: workflowTab(state, page) }
+  }
   function go(page) {
-    if (page === 'Workbook') return openDocument()
-    navigate({ page, tab: workflowTab(ref.current, page) })
+    navigate(pageRoute(page))
+  }
+  function pageHref(page) {
+    return routeHash(pageRoute(page))
   }
   useLayoutEffect(() => {
     const restore = async () => {
@@ -62,5 +70,5 @@ export function useNavigation(ref, update, publish, fail) {
       window.removeEventListener('hashchange', restore)
     }
   }, [])
-  return { route, navigate, go, openDocument, lastTable: lastTable.current }
+  return { route, navigate, go, pageHref, openDocument, lastTable: lastTable.current }
 }

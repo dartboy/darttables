@@ -1,4 +1,4 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const guide = await readFile('dist/workflow_guide.md', 'utf8')
@@ -8,7 +8,7 @@ await browserTest('dist', async (p) => {
   p.on('dialog', (d) => d.accept())
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   const visible = (text) => p.getByText(text, { exact: true }).first().waitFor()
   const file = (name, text) => ({ name, buffer: Buffer.from(text), mimeType: 'text/plain' })
   const install = async (name, code) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 
 const guide = await readFile('public/workflow_guide.md', 'utf8')
 const codes = [...guide.matchAll(/```ts\n([\s\S]*?)```/g)][2][1]
@@ -15,7 +15,7 @@ await browserTest('dist', async (a) => {
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('dialog', (dialog) => dialog.accept())
   }
-  const click = (page, name) => page.getByRole('button', { name, exact: true }).first().click()
+  const click = (page, name) => clickControl(page, name)
   const see = (page, text) => page.getByText(text, { exact: true }).first().waitFor()
   const run = async (page, input) => {
     const before = page.url()

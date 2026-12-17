@@ -1,11 +1,11 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import assert from 'node:assert/strict'
 
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(6000)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   const visible = (text) => p.getByText(text, { exact: true }).first().waitFor()
   const cell = (a, b) => p.locator('[data-range-row="' + a + '"][data-range-col="' + b + '"]')
   const selected = p.locator('td[data-range-row][aria-selected=true]')
@@ -29,6 +29,18 @@ await browserTest('dist', async (p) => {
   )
   await p.reload()
   await visible('Available offline')
+  const scratch = p.getByRole('link', { name: 'Scratchpad', exact: true })
+  assert.equal(await scratch.getAttribute('href'), '#/scratchpad')
+  const original = p.url()
+  for (const options of [{ modifiers: ['ControlOrMeta'] }, { button: 'middle' }]) {
+    const [tab] = await Promise.all([
+      p.context().waitForEvent('page', { timeout: 6000 }),
+      scratch.click(options),
+    ])
+    await tab.getByRole('heading', { name: 'Scratchpad', exact: true }).waitFor()
+    assert.equal(p.url(), original)
+    await tab.close()
+  }
   await click('About')
   assert.match(p.url(), /#\/about$/)
   await p.reload()

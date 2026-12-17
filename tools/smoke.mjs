@@ -1,9 +1,9 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(6000)
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   const visible = (text) => p.getByText(text, { exact: true }).first().waitFor()
   const file = (name, text) => ({ name, buffer: Buffer.from(text), mimeType: 'text/csv' })
   p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Edited' : undefined))

@@ -56,7 +56,7 @@ function App({ initial }) {
   const darkMode = state.darkMode ?? prefersDark
   useLayoutEffect(() => applyTheme(darkMode), [darkMode])
   const [error, fail] = useState('')
-  const { route, navigate, go, openDocument, lastTable } = useNavigation(ref, update, publish, fail)
+  const { route, navigate, go, pageHref, openDocument, lastTable } = useNavigation(ref, update, publish, fail)
   const { page } = route
   const [busy, status] = useState(''),
     [revision, reload] = useState(0)
@@ -276,10 +276,19 @@ function App({ initial }) {
   function navItem(name, label = name) {
     const Icon = sidebarIcon(name, state.workflowIcons?.[name])
     return (
-      <button key={name} aria-pressed={page === name} onClick={() => go(name)}>
+      <a
+        key={name}
+        href={pageHref(name)}
+        aria-current={page === name ? 'page' : undefined}
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          go(name)
+        }}
+      >
         <Icon size={17} strokeWidth={1.7} />
         <span>{label}</span>
-      </button>
+      </a>
     )
   }
   const tabs = sheets.filter((s) => !s.closed)

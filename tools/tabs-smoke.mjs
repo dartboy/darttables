@@ -1,10 +1,10 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import { fixture } from './fixtures.mjs'
 import assert from 'node:assert/strict'
 
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(6000)
-  const click = (name) => p.getByRole('button', { name, exact: true }).click()
+  const click = (name) => clickControl(p, name)
   const pill = (text) => p.getByText(text, { exact: true }).waitFor()
   const active = (name) => p.locator('nav button[aria-pressed=true]').filter({ hasText: name }).waitFor()
   const upload = (name, buffer) =>

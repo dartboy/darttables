@@ -1,4 +1,4 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import { openBook } from '../src/book/model.js'
 import { convertedWorkbook } from '../src/book/export.js'
 import { key } from '../src/book/core.js'
@@ -6,7 +6,7 @@ import { fixture } from './fixtures.mjs'
 import assert from 'node:assert/strict'
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(5000)
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   const cell = (id) => p.locator('[data-cell="' + id + '"]')
   const expect = async (id, text) =>
     p.waitForFunction(

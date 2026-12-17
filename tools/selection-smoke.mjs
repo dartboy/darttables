@@ -111,7 +111,7 @@ await browserTest('dist', async (p) => {
   assert.equal(await p.locator('[data-range-row][aria-selected=true]').count(), 10)
   await cell(1).click(add)
   await copy(list.filter((_, i) => i !== 2 && i !== 101).join('\r\n'), '108 values')
-  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await p.getByRole('link', { name: 'Settings', exact: true }).click()
   await p.getByRole('switch', { name: 'Dark mode' }).click()
   await paste('Light mode\nTest')
   await p.getByText('Light mode', { exact: true }).waitFor()
@@ -120,7 +120,7 @@ await browserTest('dist', async (p) => {
   await p.setViewportSize({ width: 800, height: 780 })
   assert.ok((await p.locator(second).boundingBox()).y < (await p.locator('.grid').boundingBox()).y)
   await p.setViewportSize({ width: 1440, height: 860 })
-  await p.getByRole('button', { name: 'Workbook', exact: true }).first().click()
+  await p.getByRole('link', { name: 'Workbook', exact: true }).first().click()
   await p.locator('#files').setInputFiles({
     name: 'pin.xlsx',
     buffer: Buffer.from(fixture('xlsx')),

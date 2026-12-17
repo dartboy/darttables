@@ -1,10 +1,10 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import assert from 'node:assert/strict'
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(6000)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   async function filter(name) {
     await click('Column options for ' + name)
     await click('Filter…')

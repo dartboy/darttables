@@ -2,6 +2,15 @@ import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
+export function clickControl(scope, name) {
+  const options = { name, exact: true }
+  return scope
+    .getByRole('button', options)
+    .or(scope.locator('.pages').getByRole('link', options))
+    .first()
+    .click()
+}
+
 export async function browserTest(root, fn) {
   const dir = resolve(root)
   const server = createServer(async (req, res) => {

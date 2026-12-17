@@ -1,11 +1,11 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import assert from 'node:assert/strict'
 const file = (name, csv) => ({ name, buffer: Buffer.from(csv), mimeType: 'text/csv' })
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(7000)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
+  const click = (name) => clickControl(p, name)
   const before = file(
     'old.csv',
     'ID,Name,Price,Time,Size\n001,Desk,10,11,2\n2,Lamp,8,7,2\n3,A,3,7,2\n4,B,5,8,2\n4,C,1,8,2\n,Null,1,0,2',

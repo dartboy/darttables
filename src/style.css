@@ -136,7 +136,9 @@ h2 {
   flex-direction: column;
   gap: 2px;
 }
-aside button {
+.pages a {
+  text-decoration: none;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -542,14 +544,19 @@ section .theme {
   border-top: var(--divider);
   margin: 14px 8px;
 }
-.pages button svg {
+.pages a svg {
   flex: none;
 }
-.pages button span {
+.pages a span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pages button[aria-pressed='true'] {
+.pages a:hover,
+.pages a[aria-current='page'] {
+  background: var(--active);
+  color: var(--accent);
+}
+.pages a[aria-current='page'] {
   color: var(--text);
   font-weight: var(--weight-medium);
 }
@@ -767,7 +774,7 @@ section .theme {
   border-color: var(--accent);
 }
 @media (max-width: 760px) {
-  .pages button {
+  .pages a {
     flex: none;
     max-width: 210px;
   }

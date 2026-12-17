@@ -1,4 +1,4 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import assert from 'node:assert/strict'
 const code = `import {defineWorkflow} from 'darttables'
 const roles=['a','b','c','d','e']
@@ -18,7 +18,7 @@ export default defineWorkflow({
 })`
 export async function integration(files, n) {
   await browserTest('dist', async (page) => {
-    const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
+    const click = (name) => clickControl(page, name)
     page.setDefaultTimeout(15000)
     page.on('dialog', (d) => d.accept())
     page.on('console', (m) => {

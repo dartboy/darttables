@@ -1,10 +1,10 @@
-import { browserTest } from './browser.mjs'
+import { browserTest, clickControl } from './browser.mjs'
 import assert from 'node:assert/strict'
 await browserTest('dist', async (p) => {
   p.setDefaultTimeout(5000)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  const click = (name, scope = p) => scope.getByRole('button', { name, exact: true }).first().click()
+  const click = (name, scope = p) => clickControl(scope, name)
   const wait = (text, scope = p) => scope.getByText(text, { exact: true }).first().waitFor()
   const paste = (text, selector = 'body') =>
     p.evaluate(
