@@ -1,6 +1,8 @@
 # DartTables Web • v0
 
-A static, local-first workbook and workflow runner. Use current desktop Chrome or Edge on HTTPS or localhost. One browser tab owns the workspace. Open multiple sheets inside it. There is no server-side data service.
+A static, local-first workbook and workflow runner. Use current desktop Chrome or Edge on HTTPS or localhost. There is no server-side data service.
+
+Browser tabs in the same profile share saved data. Run workflows independently in each tab. Open a workflow or History to see runs saved by other tabs. Edits and source changes do not sync live, so make those changes in one tab at a time and reload before editing in another. Close other DartTables tabs before restoring a backup, deleting history or clearing local data.
 
 ## Try the built application
 

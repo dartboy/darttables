@@ -1,12 +1,32 @@
+import { readRuns } from './jobs.js'
 import { useLayoutEffect, useState, useRef } from 'react'
 import { workflowTab } from './workflowState.js'
 import { documentRoute, resolveRoute, routeHash } from './routes.js'
 
-export function useNavigation(ref, update) {
+export function useNavigation(ref, update, publish, fail) {
   const [route, setRoute] = useState(() => resolveRoute(location.hash, ref.current))
   const worksheets = useRef(new Map())
   const lastTable = useRef()
-  function navigate(next, replace = false) {
+  const navigation = useRef(0)
+  async function refreshRuns(request) {
+    const previous = ref.current.runs
+    try {
+      const runs = await readRuns()
+      // Other tabs can only append. A local save or deletion supersedes this read.
+      if (request === navigation.current && previous === ref.current.runs && runs.length > previous.length)
+        publish({ runs })
+    } catch (error) {
+      if (request === navigation.current) fail('Could not load workflow history. ' + error.message)
+    }
+  }
+  function navigate(next, replace = false, refreshed = false) {
+    const request = ++navigation.current
+    if (
+      !refreshed &&
+      !next.run &&
+      (['History', 'Settings'].includes(next.page) || ref.current.catalog?.[next.page])
+    )
+      refreshRuns(request)
     const hash = routeHash(next)
     if (replace || hash !== location.hash) history[replace ? 'replaceState' : 'pushState'](null, '', hash)
     if (next.page === 'Workbook') {
@@ -21,11 +41,20 @@ export function useNavigation(ref, update) {
   }
   function go(page) {
     if (page === 'Workbook') return openDocument()
-    navigate({ page, tab: workflowTab(ref.current,page) })
+    navigate({ page, tab: workflowTab(ref.current, page) })
   }
   useLayoutEffect(() => {
-    const restore = () => navigate(resolveRoute(location.hash, ref.current), true)
-    restore()
+    const restore = async () => {
+      const hash = location.hash
+      // A pasted link can refer to a run that this tab has never seen.
+      if (hash.startsWith('#/history/') || hash.includes('/runs/')) {
+        const request = ++navigation.current
+        await refreshRuns(request)
+        if (request !== navigation.current || hash !== location.hash) return
+        navigate(resolveRoute(hash, ref.current), true, true)
+      } else navigate(resolveRoute(hash, ref.current), true)
+    }
+    navigate(resolveRoute(location.hash, ref.current), true, true)
     window.addEventListener('popstate', restore)
     window.addEventListener('hashchange', restore)
     return () => {

@@ -265,7 +265,7 @@ await browserTest('dist', async (p) => {
     await visible('HILL')
     const other = await p.context().newPage()
     await other.goto(p.url())
-    await other.getByText(/already open|open in another tab/).waitFor({ timeout: 5000 })
+    await other.getByText('HILL', { exact: true }).first().waitFor({ timeout: 5000 })
     await other.close()
     await p.locator('aside .lucide-shirt').waitFor()
     const datasets = () =>

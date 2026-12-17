@@ -4,20 +4,22 @@ const store = openDB('workspace', 1, {
     db.createObjectStore('state')
   },
 })
-export async function read() {
+export async function read(cleanup = false) {
   const db = await store
-  const keys = await db.getAllKeys('state')
+  // Read one consistent snapshot, even when another tab is saving a run.
+  const records = db.transaction('state').store
+  const keys = await records.getAllKeys()
   if (!keys.length) {
     const state = { sheets: [], modules: {}, runs: [] }
     await save(state)
     return state
   }
   const state = keys.includes('workspace')
-    ? await db.get('state', 'workspace')
-    : Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await db.get('state', key)])))
+    ? await records.get('workspace')
+    : Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await records.get(key)])))
   if (keys.includes('workspace')) await save(state)
   // On exclusive startup reclaim abandoned staging databases from cancelled jobs.
-  if (state) {
+  if (cleanup && state) {
     const keep = new Set(
       [
         ...(state.scratch || []).flatMap((entry) => entry.tables),
@@ -34,15 +36,51 @@ export async function read() {
   }
   return state
 }
+export async function readRuns() {
+  return (await store).get('state', 'runs')
+}
+
+// Apply just the changed workflows to the latest saved settings.
+const perWorkflow = new Set([
+  'catalog',
+  'modules',
+  'workflowSetup',
+  'workflowDrafts',
+  'workflowTables',
+  'bindings',
+  'workflowIcons',
+])
+async function mergeWorkflows(records, key, before = {}, after = {}) {
+  const latest = (await records.get(key)) || {}
+  for (const file of Object.keys(before)) if (!Object.hasOwn(after, file)) delete latest[file]
+  for (const [file, value] of Object.entries(after)) if (value !== before[file]) latest[file] = value
+  await records.put(latest, key)
+}
+
 // A filter keystroke should not serialize every stored module and past run.
 export async function save(state, previous) {
   const db = await store
   const tx = db.transaction('state', 'readwrite')
   if (!previous) tx.store.clear()
-  for (const [key, value] of Object.entries(state))
-    if (!previous || previous[key] !== value) tx.store.put(value, key)
+  for (const [key, value] of Object.entries(state)) {
+    if (previous && previous[key] === value) continue
+    if (previous && perWorkflow.has(key)) await mergeWorkflows(tx.store, key, previous[key], value)
+    else tx.store.put(value, key)
+  }
   await tx.done
 }
+
+// One read/write transaction serializes simultaneous completions across tabs.
+export async function appendRun(result, setup) {
+  const db = await store
+  const tx = db.transaction('state', 'readwrite')
+  const runs = [result, ...(await tx.store.get('runs'))]
+  tx.store.put(runs, 'runs')
+  if (setup) await mergeWorkflows(tx.store, 'workflowSetup', {}, { [result.file]: setup })
+  await tx.done
+  return runs
+}
+
 let queue = Promise.resolve(),
   cancel,
   viewer

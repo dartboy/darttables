@@ -1,3 +1,4 @@
+import { runId } from './routes.js'
 import { arrange, physical } from './columns.js'
 import { useReorder } from './useReorder.js'
 import { ColumnRoles, PairedSources } from './Guided.jsx'
@@ -154,7 +155,7 @@ function History({ runs, open }) {
     <section>
       {!runs.length && 'No completed runs yet.'}
       {runs.map((r) => (
-        <div className="line wf-history" key={r.created}>
+        <div className="line wf-history" key={runId(r)}>
           <strong>{r.name}</strong> {r.summary}{' '}
           <span className="muted">{new Date(r.created).toLocaleString()}</span>
           <button onClick={() => open(r)}>Open run</button>
@@ -169,7 +170,7 @@ function Form(props) {
     rows = sourceRows(state, file)
   const runs = state.runs.filter((r) => runFile(r) === file)
   const { route, navigate } = props
-  const past = route.run && route.run !== runs[0] ? route.run : null
+  const past = route.run && (!runs.length || runId(route.run) !== runId(runs[0])) ? route.run : null
   function view(run) {
     navigate({ page: file, tab: 'Run', run })
   }
@@ -282,17 +283,7 @@ function Form(props) {
               : i.label + ' · ' + String(v)
           })
           .join(' / ') || w.name
-      update((current) => ({
-        runs: [result, ...current.runs],
-        ...(settings.length
-          ? {
-              workflowSetup: {
-                ...current.workflowSetup,
-                [file]: { values: setup, headers, completed: signature },
-              },
-            }
-          : {}),
-      }))
+      await props.saveRun(result, settings.length ? { values: setup, headers, completed: signature } : null)
       view(result)
       fold(!!w.setup)
     })
@@ -513,12 +504,12 @@ function Form(props) {
             )}
             {folded && !w.setup && submit}
           </section>
-          {past && past !== runs[0] && (
+          {past && (
             <p>
               Showing a past run. <button onClick={() => view(runs[0])}>Go to latest</button>
             </p>
           )}
-          {result && (!w.setup || folded) && <Result key={result.created} result={result} {...props} />}
+          {result && (!w.setup || folded) && <Result key={runId(result)} result={result} {...props} />}
         </>
       )}
     </div>
@@ -852,7 +843,7 @@ export default function Workflows(props) {
           <button onClick={() => select(null)}>All runs</button>
           {selected.name} · {new Date(selected.created).toLocaleString()}
         </div>
-        <Result key={selected.created} result={selected} {...props} />
+        <Result key={runId(selected)} result={selected} {...props} />
       </div>
     ) : (
       <div className="wf">

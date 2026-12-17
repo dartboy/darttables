@@ -16,13 +16,26 @@ import { client } from './book/client.js'
 import Grid, { forgetSheet } from './Grid.jsx'
 import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { job, read, save, stop } from './jobs.js'
+import { appendRun, job, read, save, stop } from './jobs.js'
 import Workflows, { PinSettings, WorkflowActions } from './Workflows.jsx'
 import { pinState, linkedRoles, sourceChange } from './workflowState.js'
 import About from './About.jsx'
 import Brand from './Brand.jsx'
 import './style.css'
 const exclusive = (fn) => navigator.locks.request('maintenance', fn)
+// Serialize startup with destructive actions. New tabs can join the workspace
+// while an action runs, but cannot read or change anything until it finishes.
+const workspaceGate = (fn) => navigator.locks.request('workspace-start', fn)
+async function alone() {
+  const { held } = await navigator.locks.query()
+  return held.filter((lock) => lock.name === 'workspace').length === 1
+}
+function onlyTab(fn) {
+  return workspaceGate(async () => {
+    if (!(await alone())) throw Error('Close other DartTables tabs and try again.')
+    return exclusive(fn)
+  })
+}
 const empty = { sheets: [], modules: {}, runs: [] }
 const picker = (name) => showSaveFilePicker({ suggestedName: name })
 const browserTheme = matchMedia('(prefers-color-scheme: dark)')
@@ -42,10 +55,10 @@ function App({ initial }) {
   const prefersDark = useSyncExternalStore(subscribeTheme, () => browserTheme.matches)
   const darkMode = state.darkMode ?? prefersDark
   useLayoutEffect(() => applyTheme(darkMode), [darkMode])
-  const { route, navigate, go, openDocument, lastTable } = useNavigation(ref, update)
+  const [error, fail] = useState('')
+  const { route, navigate, go, openDocument, lastTable } = useNavigation(ref, update, publish, fail)
   const { page } = route
-  const [error, fail] = useState(''),
-    [busy, status] = useState(''),
+  const [busy, status] = useState(''),
     [revision, reload] = useState(0)
   const [grid, show] = useState(),
     [storage, info] = useState({}),
@@ -56,6 +69,16 @@ function App({ initial }) {
   const { sheets, books = [] } = state,
     book = books.find((b) => b.id === active),
     sheet = sheets.find((s) => s.id === active && !s.closed)
+  function publish(patch) {
+    ref.current = { ...ref.current, ...patch }
+    set(ref.current)
+  }
+  async function saveRun(result, setup) {
+    const runs = await appendRun(result, setup)
+    const patch = { runs }
+    if (setup) patch.workflowSetup = { ...ref.current.workflowSetup, [result.file]: setup }
+    publish(patch)
+  }
   function update(patch) {
     const next = { ...ref.current, ...(typeof patch === 'function' ? patch(ref.current) : patch) }
     const previous = ref.current
@@ -97,8 +120,8 @@ function App({ initial }) {
     )
       return
     return perform('Deleting history', () =>
-      exclusive(async () => {
-        const current = ref.current
+      onlyTab(async () => {
+        const current = await read()
         const keep = new Set([...current.sheets, ...(current.books || [])].map((s) => s.id))
         const ids = new Set(
           current.runs.flatMap((run) => run.outputs.map((o) => o.id)).filter((id) => !keep.has(id)),
@@ -235,7 +258,7 @@ function App({ initial }) {
     if (table) fields[name] = table
     else delete fields[name]
     const workflowTables = { ...current.workflowTables, [file]: fields }
-    await save({ workflowTables }, {})
+    await save({ workflowTables }, current)
     ref.current = { ...ref.current, workflowTables }
     set(ref.current)
   }
@@ -508,7 +531,7 @@ function App({ initial }) {
                               ...ref.current,
                               books: ref.current.books.filter((t) => t.id !== b.id),
                             }
-                            await save(next)
+                            await save(next, ref.current)
                             ref.current = next
                             set(next)
                             const root = await navigator.storage.getDirectory()
@@ -544,7 +567,7 @@ function App({ initial }) {
                             sheets: ref.current.sheets.filter((t) => t.id !== s.id),
                           }
                           if (next.active === s.id) next.active = undefined
-                          await save(next)
+                          await save(next, ref.current)
                           ref.current = next
                           set(next)
                           forgetSheet(s.id)
@@ -570,6 +593,7 @@ function App({ initial }) {
                   perform,
                   add,
                   page: formPage,
+                  saveRun,
                   saveWorkflowTable,
                   status,
                   go,
@@ -629,7 +653,7 @@ function App({ initial }) {
                 onClick={() =>
                   perform('Backing up', async () => {
                     const handle = await picker('workspace.stb')
-                    await exclusive(async () => (await import('./backup.js')).backup(handle, ref.current))
+                    await exclusive(async () => (await import('./backup.js')).backup(handle, await read()))
                   })
                 }
               >
@@ -646,7 +670,7 @@ function App({ initial }) {
                     const file = e.target.files[0]
                     if (file && confirm('Replace this workspace with a trusted backup?'))
                       perform('Restoring', async () => {
-                        await exclusive(async () => {
+                        await onlyTab(async () => {
                           const next = await (await import('./backup.js')).restore(file)
                           await save(next)
                           history.replaceState(null, '', location.pathname)
@@ -661,7 +685,7 @@ function App({ initial }) {
                 onClick={() =>
                   perform('Clearing', async () => {
                     if (confirm('Remove all local DartTables workbooks, tables, workflows and history?')) {
-                      await exclusive(async () => {
+                      await onlyTab(async () => {
                         await save(empty)
                         await (await navigator.storage.getDirectory())
                           .removeEntry('tables', { recursive: true })
@@ -814,17 +838,18 @@ if (!navigator.locks || !navigator.storage?.getDirectory)
   root.render(<p>Open DartTables on HTTPS or localhost in a desktop browser with local file storage.</p>)
 else
   navigator.locks
-    .request('workspace', { ifAvailable: true }, async (lock) => {
-      if (!lock) return root.render(<p>DartTables is open in another tab. Close it and refresh here.</p>)
-      const initial = (await read()) || empty
-      applyTheme(initial.darkMode ?? browserTheme.matches)
-      const modules = { ...initial.modules, '@compare': compareCode }
-      const catalog = { ...initial.catalog }
-      if (!catalog['@compare']?.name || initial.modules['@compare'] !== compareCode)
-        catalog['@compare'] = await job({ action: 'validate', file: '@compare', modules })
-      const next = { ...initial, modules, catalog, ...pinState(initial, catalog) }
-      await save(next, initial)
-      root.render(<App initial={next} />)
+    .request('workspace', { mode: 'shared' }, async () => {
+      await workspaceGate(async () => {
+        const initial = (await read(await alone())) || empty
+        applyTheme(initial.darkMode ?? browserTheme.matches)
+        const modules = { ...initial.modules, '@compare': compareCode }
+        const catalog = { ...initial.catalog }
+        if (!catalog['@compare']?.name || initial.modules['@compare'] !== compareCode)
+          catalog['@compare'] = await job({ action: 'validate', file: '@compare', modules })
+        const next = { ...initial, modules, catalog, ...pinState(initial, catalog) }
+        await save(next, initial)
+        root.render(<App initial={next} />)
+      })
       await new Promise((resolve) => addEventListener('pagehide', resolve, { once: true }))
     })
     .catch((e) => root.render(<p>{e.message}</p>))
