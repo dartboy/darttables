@@ -5,14 +5,14 @@ import { archive } from '../src/book/core.js'
 
 // Start with a complete package and add a second worksheet. The large case
 // uses high-entropy identifiers so ZIP compression cannot trivialize the test.
-export function fixture(format, large = false) {
+export function fixture(format, large = false, extraRows = 60000) {
   const x = format === 'xlsx'
   const row = (i, str) =>
     x
       ? `<row r="${i}"><c r="A${i}" t="inlineStr"><is><t>${str}</t></is></c><c r="B${i}"><v>${i}</v></c></row>`
       : `<table:table-row><table:table-cell office:value-type="string"><text:p>${str}</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="${i}"/></table:table-row>`
   const rows = [row(1, 'Name'), row(2, 'Nick')]
-  if (large) for (let i = 3; i <= 60002; i++) rows.push(row(i, randomBytes(155).toString('base64')))
+  if (large) for (let i = 3; i <= extraRows + 2; i++) rows.push(row(i, randomBytes(155).toString('base64')))
   const base = archive(tableWriter(format).finish())
   const files = Object.fromEntries([...base.parts.keys()].map((name) => [name, base.xml(name)]))
   if (x) {

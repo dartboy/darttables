@@ -69,3 +69,22 @@ test('CSV reader keeps a quoted multiline value across multiple chunks', async (
     ['1', long],
   ])
 })
+
+test('Preview batches retain complete records across split UTF-8 and quoted newlines', async () => {
+  const rows = Array.from({ length: 110 }, (_, i) => [String(i), '🌊\n' + 'x'.repeat(450)])
+  const bytes = new TextEncoder().encode(
+    'id,memo\r\n' + rows.map(([id, v]) => id + ',"' + v + '"\r\n').join(''),
+  )
+  const file = {
+    stream: () =>
+      new ReadableStream({
+        start(controller) {
+          for (let i = 0; i < bytes.length; i += 401) controller.enqueue(bytes.slice(i, i + 401))
+          controller.close()
+        },
+      }),
+  }
+  const batches = await Array.fromAsync(records(file, ',', true))
+  assert.ok(batches.length > 1)
+  assert.deepEqual(batches.flat(), [['id', 'memo'], ...rows])
+})

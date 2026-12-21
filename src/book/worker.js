@@ -3,7 +3,10 @@ import { tableWriter, convertedWorkbook } from './export.js'
 import Papa from 'papaparse'
 import { saveCopy } from './save.js'
 import { extract } from './extract.js'
-import { editor } from './edit.js'
+import { combine, indices, size } from '../selection.js'
+import { key } from './core.js'
+import { physical } from '../columns.js'
+import { editor, inputValue } from './edit.js'
 import { openBook } from './model.js'
 let book
 async function execute(request) {
@@ -23,7 +26,7 @@ async function execute(request) {
     const src = file || (await handle.getFile())
     if (src.size > 128e6) throw Error('Workbook exceeds 128 MB')
     book = openBook(new Uint8Array(await src.arrayBuffer()), format)
-    book.ensure(book.first, 60)
+    book.ensure(book.first, format === 'xlsx' ? 100 : 60)
     book.apply = editor(book)
     book.apply(history, cursor)
     if (file && handle) {
@@ -38,8 +41,32 @@ async function execute(request) {
     }
     return { first: book.first, sheets: book.sheets.map(({ name, hidden }) => ({ name, hidden })) }
   }
+  if (action === 'previewSelection') {
+    const { parts, view } = request
+    if (size(parts) > 50000) throw Error('Select up to 50,000 cells')
+    const cells = book.sheets[i].cells
+    return combine([
+      {
+        parts,
+        cols: indices(parts, 1),
+        get: (r, c) => inputValue(cells.get(key(r, physical(view, c - 1) + 1))),
+      },
+    ])
+  }
   if (action === 'column') return Papa.unparse(query(book, request), { delimiter: '\t' })
-  if (['selection', 'query', 'values', 'colors', 'hasChoice', 'projection', 'fit'].includes(action))
+  if (
+    [
+      'transform',
+      'separator',
+      'selection',
+      'query',
+      'values',
+      'colors',
+      'hasChoice',
+      'projection',
+      'fit',
+    ].includes(action)
+  )
     return query(book, request)
   if (['save', 'convert', 'results'].includes(action)) {
     let bytes, stale
@@ -78,7 +105,11 @@ async function execute(request) {
   }
   if (action === 'load') {
     const s = book.ensure(i, rows)
-    return { done: s.done, layout: s.layout }
+    return {
+      done: s.done,
+      count: s.rows.size,
+      layout: request.progressOnly && !s.done ? undefined : s.layout,
+    }
   }
   throw Error('Unknown workbook request')
 }

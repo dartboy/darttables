@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { CircleX, ClipboardPaste, Undo2, Redo2, ArrowUpRight } from 'lucide-react'
+import { Progress } from './Preview.jsx'
 import { Menu, OptionsMenu } from './Toolbar.jsx'
 import { FilterTools } from './Filters.jsx'
 import Grid from './Grid.jsx'
@@ -229,9 +230,15 @@ function DownloadMenu({ sheet, perform }) {
     </Menu>
   )
 }
-function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks, close }) {
+function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks, close, opening }) {
   const { modify, fail, workbook, perform } = api
   const [grid, show] = useState()
+  // Keep the last preview until the saved table's first page is ready.
+  const initial = React.useRef(opening)
+  React.useLayoutEffect(() => {
+    if (opening) initial.current = opening
+  }, [opening])
+  const pending = opening || initial.current
   const [contentWidth, setContentWidth] = useState()
   const measure = React.useCallback(
     (width) => {
@@ -246,10 +253,11 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
   const result = !!sheet.flags
   const closeLabel =
     'Close ' + (index ? 'second ' : mode === 'single' ? '' : 'first ') + (list ? 'list' : 'table')
-  const preview = result ? editing.preview : null
+  const preview = pending?.grid || (result ? editing.preview : null)
   const stats = editing.index === index && editing.preview ? editing.preview.stats : sheet
   const duplicates = stats.unique < stats.values
   useEffect(() => {
+    if (opening) return
     let live = true
     const timer = setTimeout(
       () => {
@@ -257,7 +265,10 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
           .then((data) => {
             if (!live) return
             if (sheet.offset && sheet.offset >= data.total) change({ offset: 0 })
-            else show({ ...data, sheet, mode })
+            else {
+              initial.current = null
+              show({ ...data, sheet, mode })
+            }
           })
           .catch((e) => {
             if (live) fail(e.message)
@@ -269,7 +280,7 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
       live = false
       clearTimeout(timer)
     }
-  }, [sheet, mode])
+  }, [sheet, mode, !!opening])
   // Keep the loaded rows visible while the same input slides into its solo position.
   const moving = mode === 'single' && grid?.mode !== mode && grid?.sheet.id === sheet.id
   const open = (
@@ -294,122 +305,142 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
               : 'Pasted data'
       }
     >
-      <div className="tools scratch-title">
-        {editing.index === index && editing.error && (
-          <div className="scratch-toast" role="alert">
-            {editing.error}
+      {pending ? (
+        <>
+          <div className="tools scratch-title">{pending.file.name}</div>
+          <div className="tools scratch-actions">
+            <Progress
+              preview={pending}
+              retry={() => modify(index, 'file', { file: pending.file })}
+              close={() => api.closeImport(index)}
+            />
           </div>
-        )}
-        <Title {...{ sheet, index, modify }} />
-        {stacked && (
-          <label className="match-column">
-            Match by
-            <select
-              aria-label={index ? 'Second matching column' : 'First matching column'}
-              value={sheet.matchColumn ?? 0}
-              onChange={(e) => change({ matchColumn: Number(e.target.value) })}
-            >
-              {sheet.columns.map((name, i) => (
-                <option key={i} value={i}>
-                  {name === letter(i + 1) ? name : letter(i + 1) + ' · ' + name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {!result && close && (
-          <button
-            className="close-comparison"
-            disabled={!!api.busy}
-            title={closeLabel}
-            aria-label={closeLabel}
-            {...editing.close(() => close(index))}
-          >
-            <CircleX size={19} />
-          </button>
-        )}
-      </div>
-      {!stacked && (
-        <div className="tools scratch-counts">
-          {result ? (
-            <Flags sheet={preview ? { ...sheet, counts: preview.counts } : sheet} change={change} />
-          ) : list ? (
-            <>
-              <span className="pill neutral">
-                {number(stats.values)} {stats.values === 1 ? 'value' : 'values'}
-              </span>
-              {duplicates && (
+        </>
+      ) : (
+        <>
+          <div className="tools scratch-title">
+            {editing.index === index && editing.error && (
+              <div className="scratch-toast" role="alert">
+                {editing.error}
+              </div>
+            )}
+            <Title {...{ sheet, index, modify }} />
+            {api.route.page === 'Compare CSVs' && (
+              <span className="row-count">{number(sheet.count)} rows</span>
+            )}
+            {stacked && (
+              <label className="match-column">
+                Match by
+                <select
+                  aria-label={index ? 'Second matching column' : 'First matching column'}
+                  value={sheet.matchColumn ?? 0}
+                  onChange={(e) => change({ matchColumn: Number(e.target.value) })}
+                >
+                  {sheet.columns.map((name, i) => (
+                    <option key={i} value={i}>
+                      {name === letter(i + 1) ? name : letter(i + 1) + ' · ' + name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!result && close && (
+              <button
+                className="close-comparison"
+                disabled={!!api.busy}
+                title={closeLabel}
+                aria-label={closeLabel}
+                {...editing.close(() => close(index))}
+              >
+                <CircleX size={19} />
+              </button>
+            )}
+          </div>
+          {!stacked && (
+            <div className="tools scratch-counts">
+              {result ? (
+                <Flags sheet={preview ? { ...sheet, counts: preview.counts } : sheet} change={change} />
+              ) : list ? (
                 <>
-                  <button
-                    className="pill neutral"
-                    title="Show all repeated values"
-                    aria-pressed={!!sheet.repeated}
-                    onClick={() => change({ repeated: !sheet.repeated, offset: 0 })}
-                  >
-                    {number(stats.unique)} unique
-                  </button>
-                  <button onClick={() => modify(index, 'deduplicate')}>Deduplicate</button>
+                  <span className="pill neutral">
+                    {number(stats.values)} {stats.values === 1 ? 'value' : 'values'}
+                  </span>
+                  {duplicates && (
+                    <>
+                      <button
+                        className="pill neutral"
+                        title="Show all repeated values"
+                        aria-pressed={!!sheet.repeated}
+                        onClick={() => change({ repeated: !sheet.repeated, offset: 0 })}
+                      >
+                        {number(stats.unique)} unique
+                      </button>
+                      <button onClick={() => modify(index, 'deduplicate')}>Deduplicate</button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="pill neutral">
+                    {number(sheet.count)} rows · {sheet.columns.length} columns
+                  </span>
+                  <button onClick={() => modify(index, 'deduplicate')}>Deduplicate rows</button>
                 </>
               )}
-            </>
-          ) : (
-            <>
-              <span className="pill neutral">
-                {number(sheet.count)} rows · {sheet.columns.length} columns
-              </span>
-              <button onClick={() => modify(index, 'deduplicate')}>Deduplicate rows</button>
-            </>
+            </div>
           )}
-        </div>
-      )}
-      <div
-        className="tools scratch-actions"
-        style={{ maxWidth: mode !== 'compare' ? contentWidth : undefined }}
-      >
-        <input
-          type="search"
-          aria-label="Search rows"
-          placeholder="Search rows"
-          value={sheet.filter || ''}
-          onChange={(e) => change({ filter: e.target.value, offset: 0 })}
-        />
-        <FilterTools {...{ sheet, change }} showEditor={false} />
-        {mode === 'tables' && !index && (
-          <div className="table-legend">
-            <span data-status="match">Match</span>
-            <span data-status="different">Different</span>
-            <span data-status="missing">Missing</span>
-          </div>
-        )}
-        <div className="scratch-menus">
-          <DownloadMenu {...{ sheet, perform }} />
-          <OptionsMenu name={result ? 'Comparison options' : list ? 'List options' : 'Table options'}>
-            {open}
-            {!result && (
-              <>
-                {!sheet.saved && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={!!sheet.first}
-                      disabled={!sheet.first && !sheet.count}
-                      onChange={() => modify(index, 'header')}
-                    />{' '}
-                    Use first row as headers
-                  </label>
-                )}
-                {(mode === 'tables' || mode === 'compare') && (
-                  <button onClick={() => second(index)}>Replace {stacked ? 'table' : 'list'}</button>
-                )}
-                {stacked && <button onClick={() => modify(index, 'deduplicate')}>Deduplicate rows</button>}
-              </>
+          <div
+            className="tools scratch-actions"
+            style={{ maxWidth: mode !== 'compare' ? contentWidth : undefined }}
+          >
+            <input
+              type="search"
+              aria-label="Search rows"
+              placeholder="Search rows"
+              value={sheet.filter || ''}
+              onChange={(e) => change({ filter: e.target.value, offset: 0 })}
+            />
+            <FilterTools {...{ sheet, change }} showEditor={false} />
+            {mode === 'tables' && !index && (
+              <div className="table-legend">
+                <span data-status="match">Match</span>
+                <span data-status="different">Different</span>
+                <span data-status="missing">Missing</span>
+              </div>
             )}
-          </OptionsMenu>
-        </div>
-      </div>
-      {grid?.sheet === sheet || moving ? (
+            <div className="scratch-menus">
+              <DownloadMenu {...{ sheet, perform }} />
+              <OptionsMenu name={result ? 'Comparison options' : list ? 'List options' : 'Table options'}>
+                {open}
+                {!result && (
+                  <>
+                    {!sheet.saved && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={!!sheet.first}
+                          disabled={!sheet.first && !sheet.count}
+                          onChange={() => modify(index, 'header')}
+                        />{' '}
+                        Use first row as headers
+                      </label>
+                    )}
+                    {(mode === 'tables' || mode === 'compare') && (
+                      <button onClick={() => second(index)}>Replace {stacked ? 'table' : 'list'}</button>
+                    )}
+                    {stacked && (
+                      <button onClick={() => modify(index, 'deduplicate')}>Deduplicate rows</button>
+                    )}
+                  </>
+                )}
+              </OptionsMenu>
+            </div>
+          </div>
+        </>
+      )}
+      {pending || grid?.sheet === sheet || moving ? (
         <Grid
-          sheet={preview ? { ...sheet, offset: preview.offset } : sheet}
+          sheet={pending?.sheet || (preview ? { ...sheet, offset: preview.offset } : sheet)}
           grid={preview || grid}
           fail={fail}
           {...editing.controls(index)}
@@ -720,33 +751,11 @@ export default function Scratchpad(api) {
 
 function ComparisonSlot({ api, index, load, cancel }) {
   const label = index ? 'Second table' : 'First table'
-  const { busy, preview, savedTables, fail } = api
-  if (preview?.index === index)
+  const { busy, savedTables, fail } = api
+  if (api.imports[index])
     return (
       <div className="scratch-pane">
-        <strong>
-          Opening {label.toLowerCase()} · Preview of first {preview.rows.length} rows
-        </strong>
-        <div className="grid">
-          <table>
-            <thead>
-              <tr>
-                {preview.columns.map((c, i) => (
-                  <th key={i}>{c}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {preview.rows.map((row, i) => (
-                <tr key={i}>
-                  {row.map((v, j) => (
-                    <td key={j}>{v}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Progress preview={api.imports[index]} />
       </div>
     )
   function upload(files) {
@@ -821,12 +830,14 @@ function ComparisonSlot({ api, index, load, cancel }) {
 }
 
 export function CompareCSVs(api) {
-  const { tables } = api.entry
+  const { imports } = api
+  const tables = api.entry.tables.map((sheet, i) => (imports[i] ? imports[i].sheet : sheet))
   const [target, replace] = useState(null)
   const editing = useListEditor(api, false)
-  const marks = useTableComparison(tables, api.fail)
-  const full = tables.every(Boolean) && target === null
+  const full = !imports.some(Boolean) && tables.every(Boolean) && target === null
+  const marks = useTableComparison(full ? tables : [], api.fail)
   async function load(index, op, params) {
+    if (op === 'file') replace(null)
     if (await api.modify(index, op, { ...params, table: true, headers: true })) replace(null)
   }
   useEffect(() => {
@@ -856,6 +867,7 @@ export function CompareCSVs(api) {
               api={api}
               sheet={sheet}
               index={index}
+              opening={imports[index]}
               mode={full ? 'tables' : 'table-pair'}
               marks={full ? marks?.[index] : null}
               editing={editing}

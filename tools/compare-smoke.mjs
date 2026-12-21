@@ -65,7 +65,11 @@ await browserTest('dist', async (p) => {
   await p.evaluate(() => {
     window.sawPreview = false
     new MutationObserver(() => {
-      if (document.body.innerText.includes('Preview of first 25 rows')) window.sawPreview = true
+      if (
+        document.querySelector('.pane-0 [data-loading]') &&
+        document.querySelectorAll('.pane-0 tbody tr').length === 100
+      )
+        window.sawPreview = true
     }).observe(document.body, { subtree: true, childList: true })
   })
   await p.getByLabel('Upload first table').setInputFiles({

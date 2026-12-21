@@ -55,26 +55,31 @@ export function OptionsMenu({ name = 'Table options', children }) {
   )
 }
 
-export function Toolbar({ sheet, count, total, change, children }) {
+export function Toolbar({ sheet, count, total, change, children, progress }) {
   const filtered = hasFilters(sheet)
   return (
     <div className="tools viewer-tools">
-      <span className="row-count" aria-live="polite">
-        {total == null
-          ? 'Loading…'
-          : (filtered ? total.toLocaleString() + ' of ' : '') +
-            count.toLocaleString() +
-            (count === 1 ? ' row' : ' rows')}
-      </span>
+      {progress || (
+        <span className="row-count" aria-live="polite">
+          {total == null
+            ? 'Loading…'
+            : (filtered ? total.toLocaleString() + ' of ' : '') +
+              count.toLocaleString() +
+              (count === 1 ? ' row' : ' rows')}
+        </span>
+      )}
       <input
+        disabled={!!progress}
         type="search"
         aria-label="Filter rows"
         placeholder="Filter rows"
         value={sheet.filter || ''}
         onChange={(e) => change({ filter: e.target.value, offset: 0 })}
       />
-      <FilterTools sheet={sheet} change={change} />
-      <div className="viewer-commands">{children}</div>
+      <FilterTools disabled={!!progress} sheet={sheet} change={change} />
+      <div className="viewer-commands" inert={!!progress}>
+        {children}
+      </div>
     </div>
   )
 }

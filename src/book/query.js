@@ -1,3 +1,4 @@
+import { decimalNumber, transformNumber } from '../numbers.js'
 import { physical } from '../columns.js'
 import { projectedWidth } from './axis.js'
 import { indices, size, summary } from '../selection.js'
@@ -47,7 +48,10 @@ function indexSheet(book, i) {
   return (s.index = { columns, rows, headings, hidden })
 }
 
-export function query(book, { i, view = {}, action, column, search, limit, values, parts, cut, clearOnly }) {
+export function query(
+  book,
+  { i, view = {}, action, operation, cols: selected, column, search, limit, values, parts, cut, clearOnly },
+) {
   const s = book.ensure(i),
     { columns, rows, headings, hidden } = indexSheet(book, i)
   const { header = 0, sort, desc, global, sections = true } = view
@@ -178,6 +182,50 @@ export function query(book, { i, view = {}, action, column, search, limit, value
       group.push({ a, b, value: sorting ? sortKey(cell(r, sort)?.value, view.numericSort) : '' })
     }
     flush()
+  }
+  if (action === 'separator' || action === 'transform') {
+    const checking = action === 'separator'
+    const targets = checking ? [column + 1] : selected
+    let separator = null
+    const batch = []
+    for (const r of order || rows) {
+      if (!data(r)) continue
+      for (const column of targets) {
+        const c = source(column - 1)
+        const v = s.cells.get(key(r, c))
+        if (!v || v.formula || v.error || v.covered || v.special) continue
+        if (checking || operation === 'underscores') {
+          if (typeof v.value !== 'string') continue
+          if (checking) {
+            if (v.value.includes('-')) return '-'
+            if (v.value.includes('_')) separator = '_'
+          } else if (v.value.includes('-')) {
+            batch.push({ i, r, c, input: "'" + v.value.replaceAll('-', '_') })
+            if (batch.length > 50000) throw Error('Change up to 50,000 cells at once')
+          }
+          continue
+        }
+        const shown = display(book, v)
+        let input = transformNumber(shown, operation)
+        const numeric = typeof v.value === 'number'
+        if (numeric) {
+          // Never use a rounded display value as the underlying number.
+          if (!decimalNumber.test(shown.trim())) continue
+          if (input === shown && (operation !== 'truncate' || Number.isInteger(v.value))) continue
+          input = String(operation === 'truncate' ? Math.trunc(v.value) : v.value)
+        } else {
+          if (input === shown || typeof v.value !== 'string') continue
+          // Preserve grouped text and identifiers that cannot round-trip as numbers.
+          if (String(Number(input)) !== input) input = "'" + input
+        }
+        const edit = { i, r, c, input }
+        if (numeric && shown !== String(v.value) && (operation === 'strip' || shown.includes('.')))
+          edit.plain = true
+        batch.push(edit)
+        if (batch.length > 50000) throw Error('Change up to 50,000 cells at once')
+      }
+    }
+    return checking ? separator : batch
   }
   if (action === 'selection') {
     const cols = indices(parts, 1)

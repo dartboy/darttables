@@ -102,7 +102,14 @@ let queue = Promise.resolve(),
 export function stop() {
   cancel?.()
 }
-export function job(request, onProgress) {
+// File imports write only to a new, unpublished database. Give them their own
+// cancellation handles and leave the foreground queue free for other tables.
+export function job(request, onProgress, signal) {
+  const independent =
+    !!signal &&
+    request.file &&
+    request.target &&
+    (request.action === 'import' || (request.action === 'scratch' && request.op === 'file'))
   const heavy = [
     'snapshot',
     'scratch',
@@ -122,6 +129,7 @@ export function job(request, onProgress) {
     .filter(Boolean)
     .sort()
   function launch() {
+    signal?.throwIfAborted()
     if (!heavy && viewer && viewer.dataset !== request.sheet.id) {
       viewer.terminate()
       viewer = null
@@ -132,8 +140,11 @@ export function job(request, onProgress) {
       : viewer
     if (!heavy) viewer.dataset = request.sheet.id
     const staging = request.action === 'snapshot' ? [request.target] : []
+    let abort
     return new Promise((resolve, reject) => {
-      if (heavy) cancel = () => reject(Error('Cancelled'))
+      abort = () => reject(signal.reason)
+      signal?.addEventListener('abort', abort, { once: true })
+      if (heavy && !independent) cancel = () => reject(Error('Cancelled'))
       worker.onmessage = ({ data }) => {
         if (data.staging) return staging.push(data.staging)
         if (data.progress) return onProgress?.(data.progress, data.count, data.preview)
@@ -147,9 +158,10 @@ export function job(request, onProgress) {
       worker.postMessage(request)
     })
       .finally(() => {
+        signal?.removeEventListener('abort', abort)
         worker.onmessage = worker.onerror = null
         if (heavy) {
-          cancel = null
+          if (!independent) cancel = null
           worker.terminate()
         } else if (request.action === 'remove' || !viewer) {
           worker.terminate()
@@ -176,7 +188,7 @@ export function job(request, onProgress) {
     navigator.locks.request('maintenance', { mode: 'shared' }, () =>
       lock([...new Set([...ids, ...(heavy ? [] : ['viewer'])])]),
     )
-  if (!heavy) return task()
+  if (!heavy || independent) return task()
   const next = queue.then(task)
   queue = next.catch(() => {})
   return next

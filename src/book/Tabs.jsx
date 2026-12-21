@@ -36,6 +36,9 @@ export default function Tabs({
   change,
   openDocument,
   lastTable,
+  pending,
+  pendingId,
+  select,
 }) {
   const openBooks = books.filter((b) => !b.closed).reverse()
   const table = tabs.find((t) => t.id === lastTable) || tabs[0]
@@ -81,7 +84,7 @@ export default function Tabs({
     const observer = new ResizeObserver(reveal)
     observer.observe(strip)
     return () => observer.disconnect()
-  }, [route, activePosition, tabs.length, openBooks.length])
+  }, [route, activePosition, tabs.length, openBooks.length, pendingId])
   return (
     <nav className="sheet-tabs" ref={nav} aria-label="Open tables">
       {openBooks.map((b) =>
@@ -93,7 +96,7 @@ export default function Tabs({
               !s.hidden && (
                 <Tab
                   key={b.id + ':' + index}
-                  active={route.index === index}
+                  active={!pendingId && route.index === index}
                   title={b.name + ' · ' + s.name}
                   open={() => navigate({ page: 'Workbook', active: b.id, index })}
                   close={index === b.first ? closeBook : undefined}
@@ -117,7 +120,7 @@ export default function Tabs({
           <Tab
             key={s.id}
             drag={reorder(i)}
-            active={s.id === route.active}
+            active={!pendingId && s.id === route.active}
             title={s.name}
             open={() => openDocument(s.id)}
             close={() => closeTable(s, i)}
@@ -127,6 +130,12 @@ export default function Tabs({
           </Tab>
         ))
       )}
+      {pending.map((task) => (
+        <Tab key={task.id} title={task.file.name} active={task.id === pendingId} open={() => select(task.id)}>
+          {task.file.name}
+          {task.error ? ' · Failed' : ' · Loading'}
+        </Tab>
+      ))}
     </nav>
   )
 }

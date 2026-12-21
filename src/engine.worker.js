@@ -1,4 +1,5 @@
-import { arrange } from './columns.js'
+import { transformNumber } from './numbers.js'
+import { physical, arrange } from './columns.js'
 import { sortKey } from './filters.js'
 import { records } from './import.js'
 import init from '@sqlite.org/sqlite-wasm'
@@ -29,6 +30,13 @@ async function attach(s, i) {
 }
 const query = (sql, bind = []) => db.exec({ sql, bind, rowMode: 'array', returnValue: 'resultRows' })
 const run = (sql, bind = []) => db.exec({ sql, bind })
+function registerFilters(checks) {
+  if (checks.length)
+    db.createFunction('filter_match', (_, index, value) => Number(checks[index](value ?? '')), {
+      arity: 2,
+      deterministic: true,
+    })
+}
 function schema(d, columns) {
   if (!columns.length || columns.length > 1900) throw Error('Expected 1–1900 columns')
   d.exec(
@@ -42,23 +50,33 @@ function* batches(rows) {
   for (let n = 0; n < rows.length; n += 2000) yield rows.slice(n, n + 2000)
 }
 async function ingest(file, rows, preview = false) {
+  let sample = preview ? [] : null
   let columns,
     headers,
     stmt,
     count = 0
   run('pragma journal_mode=off;pragma synchronous=off')
   try {
-    for await (const data of rows ? batches(rows) : records(file, /\.tsv$/i.test(file.name) ? '\t' : ',')) {
+    for await (const data of rows
+      ? batches(rows)
+      : records(file, /\.tsv$/i.test(file.name) ? '\t' : ',', preview)) {
       if (!columns && data.length) {
         headers = data.shift()
         columns = labels(headers)
-        if (preview) postMessage({ progress: 'Opening CSV', preview: { columns, rows: data.slice(0, 25) } })
+
         schema(db, columns)
         stmt = db.prepare('INSERT INTO rows VALUES (NULL,' + columns.map(() => '?').join(',') + ')')
       }
       db.transaction(() => {
         for (const row of data) {
           if (row.length !== columns.length) throw Error('Unexpected column count at record ' + (count + 2))
+          if (sample) {
+            sample.push(row)
+            if (sample.length === 100) {
+              postMessage({ progress: 'Opening CSV', preview: { columns, rows: sample } })
+              sample = null
+            }
+          }
           stmt.bind(row).stepReset()
           count++
         }
@@ -66,10 +84,61 @@ async function ingest(file, rows, preview = false) {
       postMessage({ progress: count.toLocaleString() + ' rows', count })
     }
     if (!columns) throw Error('Empty file')
+    if (sample) postMessage({ progress: 'Opening CSV', preview: { columns, rows: sample } })
     return { columns, headers, count }
   } finally {
     stmt?.finalize()
   }
+}
+// Keep changed rows in SQLite. Capture every column before updating any filter inputs.
+function applyColumnEdits(seq, cols, undo) {
+  for (const col of cols)
+    run(
+      'UPDATE rows SET ' +
+        field(col) +
+        '=' +
+        (undo ? 'old' : 'val') +
+        ' FROM number_edits AS e WHERE e.seq=? AND e.col=? AND rows.rid=e.rid',
+      [seq, col],
+    )
+}
+function transformColumns({ sheet, operation, cols }, where, args) {
+  if (sheet.source) throw Error('This source is read only')
+  const positions = cols.map((col) => {
+    if (!sheet.columns[col]) throw Error('Unknown column')
+    return physical(sheet, col)
+  })
+  if (operation !== 'underscores')
+    db.createFunction('transform_number', (_, v) => transformNumber(v, operation), {
+      arity: 1,
+      deterministic: true,
+    })
+  db.transaction(() => {
+    run(
+      'CREATE TABLE IF NOT EXISTS number_edits(seq INTEGER,col INTEGER,rid INTEGER,old TEXT,val TEXT,PRIMARY KEY(seq,col,rid)) WITHOUT ROWID',
+    )
+    run(
+      'CREATE TRIGGER IF NOT EXISTS forget_numbers AFTER DELETE ON history BEGIN DELETE FROM number_edits WHERE seq=OLD.seq; END',
+    )
+    const [[seq]] = query('SELECT coalesce(max(seq),0)+1 FROM history')
+    let count = 0
+    for (const col of positions) {
+      const name = field(col)
+      const next = operation === 'underscores' ? `replace(${name},'-','_')` : `transform_number(${name})`
+      run(
+        `INSERT INTO number_edits SELECT ?,?,rid,${name},${next} FROM rows${where}` +
+          (where ? ' AND ' : ' WHERE ') +
+          `${next} IS NOT ${name}`,
+        [seq, col, ...args],
+      )
+      count += db.changes()
+    }
+    if (!count) return
+    run('DELETE FROM history WHERE applied=0')
+    const step = JSON.stringify({ numbers: positions })
+    run('INSERT INTO history VALUES(?,NULL,NULL,?,?,1)', [seq, step, step])
+    applyColumnEdits(seq, positions, false)
+  })
 }
 function edit({ sheet, action, rid, col, value, from, to }) {
   if (sheet.source) throw Error('This source is read only')
@@ -106,11 +175,12 @@ function edit({ sheet, action, rid, col, value, from, to }) {
       col = op[2]
       value = op[undo ? 3 : 4]
       run('UPDATE history SET applied=? WHERE seq=?', [undo ? 0 : 1, op[0]])
-    }
-    if (rid === null) {
-      const step = JSON.parse(value)
-      patch = arrange(sheet, step.from, step.to, step.restore)
-      return
+      if (rid === null) {
+        const step = JSON.parse(value)
+        if (step.numbers) return applyColumnEdits(op[0], step.numbers, undo)
+        patch = arrange(sheet, step.from, step.to, step.restore)
+        return
+      }
     }
     run('UPDATE rows SET ' + field(col, sheet) + '=? WHERE rid=?', [value, rid])
   })
@@ -125,7 +195,7 @@ async function execute(m) {
     return (await import('./workflow.js')).executeWorkflow(m, { db, query, open, schema, attach })
   }
   db = target ? await open(target, true) : sheet ? await open(sheet.id) : new sqlite.oo1.DB(':memory:')
-  if (action === 'import') return ingest(m.file, m.rows)
+  if (action === 'import') return ingest(m.file, m.rows, m.preview)
   for (const [i, s] of inputs.entries()) await attach(s, i)
   if (action === 'profile') {
     const sample = query(
@@ -160,7 +230,7 @@ async function execute(m) {
     const { scratchData, describe, normalize, letters } = await import('./scratch.js')
     let meta, stats
     if (m.op === 'file') {
-      const { columns, headers, count } = await ingest(m.file, null, m.file.size >= 1024 * 1024)
+      const { columns, headers, count } = await ingest(m.file, null, true)
       return {
         id: target,
         name: m.file.name,
@@ -171,7 +241,24 @@ async function execute(m) {
         count,
       }
     }
-    if (m.op === 'saved') {
+    if (m.op === 'transform' && m.operation === 'underscores') {
+      const input = inputs[0]
+      const { where, args, checks } = view(input)
+      registerFilters(checks)
+      meta = { ...input }
+      delete meta.columnOrder
+      const fields = input.columns.map((_, j) => {
+        const name = field(j, input)
+        if (j !== m.cols[0]) return name
+        const replaced = `replace(${name},'-','_')`
+        return where
+          ? `CASE WHEN rid IN (SELECT rid FROM s0.rows${where}) THEN ${replaced} ELSE ${name} END`
+          : replaced
+      })
+      schema(db, meta.columns)
+      run('INSERT INTO rows SELECT rid,' + fields.join(',') + ' FROM s0.rows ORDER BY rid', args)
+      stats = meta.columns.length === 1 ? describe(query('SELECT c0 FROM rows'), 1) : { count: db.changes() }
+    } else if (m.op === 'saved') {
       const { name, columns } = inputs[0]
       meta = { name, columns, custom: true, manual: true, saved: true }
       // Rebuild contiguous row IDs and turn empty join cells into clipboard-style blanks.
@@ -221,11 +308,22 @@ async function execute(m) {
     ).length
   const { where, order, args, checks, sql } =
     action === 'values' ? distinctQuery(sheet, m.column, m.search, m.limit) : view(sheet)
-  if (checks.length)
-    db.createFunction('filter_match', (_, index, value) => Number(checks[index](value ?? '')), {
-      arity: 2,
-      deterministic: true,
-    })
+  registerFilters(checks)
+  if (action === 'separator') {
+    const name = field(m.column, sheet)
+    // Stop at the first hyphen. If an underscore appears first, only search the remaining rows.
+    const from = ' FROM rows' + where + (where ? ' AND ' : ' WHERE ')
+    const [first] = query(
+      `SELECT rid,instr(${name},'-')${from}(${name} GLOB '*[-_]*') ORDER BY rid LIMIT 1`,
+      args,
+    )
+    if (!first) return null
+    if (first[1]) return '-'
+    return query(`SELECT 1${from}rid>? AND instr(${name},'-') LIMIT 1`, [...args, first[0]]).length
+      ? '-'
+      : '_'
+  }
+  if (action === 'transform') return transformColumns(m, where, args)
   if (action === 'snapshot') {
     schema(db, sheet.columns)
     run(

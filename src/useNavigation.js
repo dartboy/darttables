@@ -70,5 +70,5 @@ export function useNavigation(ref, update, publish, fail) {
       window.removeEventListener('hashchange', restore)
     }
   }, [])
-  return { route, navigate, go, pageHref, openDocument, lastTable: lastTable.current }
+  return { route, navigate, go, pageHref, openDocument, navigation, lastTable: lastTable.current }
 }

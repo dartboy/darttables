@@ -30,6 +30,7 @@ function excelCell(src, cell, id) {
         : f
           ? 'str'
           : 'inlineStr'
+  if (cell.plain) tag = replaceAttr(tag, 's')
   tag = replaceAttr(tag, 't', t)
   const formula = !f
     ? ''
@@ -65,6 +66,7 @@ function odsCell(book, src, cell, id) {
     'office:currency',
   ])
     tag = replaceAttr(tag, attr)
+  if (cell.plain) tag = replaceAttr(tag, 'table:style-name')
   tag = replaceAttr(tag, 'office:value-type', t)
   if (t !== 'string') tag = replaceAttr(tag, t === 'float' ? 'office:value' : 'office:boolean-value', v)
   if (cell.edited) {

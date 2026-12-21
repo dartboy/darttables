@@ -26,7 +26,8 @@ export function openBook(bytes, format) {
     return s
   }
   function viewport(i, rows, cols, cached = false) {
-    const s = ensure(i, Math.max(...rows)),
+    // A failed XLSX scan must still serve the already decoded preview.
+    const s = cached && format === 'xlsx' ? book.sheets[i] : ensure(i, Math.max(...rows)),
       cells = []
     for (const r of rows)
       for (const c of cols) {

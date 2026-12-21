@@ -12,6 +12,10 @@ Development uses `npm run dev`. Test the downloadable guide, caching and offline
 
 ## Use the workspace
 
+- **Background imports** keep running while you use Scratchpad, other tools or a different worksheet. A completed file opens automatically only if you stayed with that import. Use **Cancel import** to stop a single file. Workspace backup, restore and clearing wait for imports to finish.
+- **CSV and XLSX previews** show up to 100 rows in Workbook. Inspect and copy cells while the row count rises. The grid keeps your selection and scroll position when loading finishes. If loading fails after the preview appears, use **Retry** or **Close**.
+- XLSX opens the first visible sheet. Switching tabs prioritizes the selected sheet while previously opened sheets continue loading. Formula results may update after calculation.
+- **Compare CSVs** lets you open both files at once. Each pane shows its own progress. Matching starts when both tables are ready.
 - **Workbook** opens XLSX and ODS spreadsheets from the file picker or a drop. Worksheets share the top tab strip. Each square stack opens another workbook or the ordinary tables at the last tab used this session. The × on the first worksheet closes the whole workbook after confirmation. Select cells with the mouse or arrow keys and extend with Shift. Double-click or press Enter to edit in the formula bar. Press Enter to commit or Escape to cancel. Undo and redo apply across worksheets. Drag a column boundary to resize or double-click to fit. **Original colors** restores the workbook palette in dark mode.
 - Drag table tabs in **Workbook** to reorder them. Drag a column heading to move its column. Worksheet letters travel with their columns so formulas and source addresses stay valid. Visible data downloads follow the displayed order. Native workbook copies and snapshot ranges use the original addresses.
 - In an editable table, select a column by its heading and press **Delete** or **Backspace**. Click **delete column?**, press **Enter**, or press the deletion key again to confirm. **Escape** cancels. Undo restores the entire column. Tables keep at least one column.
@@ -80,6 +84,7 @@ Clearing browser data can remove the workspace. Persistence can be declined. Dis
 ## Verification
 
 - `npm test` runs unit tests. Use `npm run test:spreadsheet` for the workbook suite alone.
+- `npm run bench:preview` measures the first visible cells and full load time for a CSV, two simultaneous CSVs and an XLSX workbook.
 - `npm run bench:spreadsheet` builds and measures ten Chrome drops per format on macOS or Linux. See [the results](BENCHMARKS.md#spreadsheet-opening).
 - `npm run verify` builds, runs tests and exercises a temporary Chrome profile on loopback. Requires Google Chrome.
 - `npm run bench -- 2` compares independent browser databases with five 2 MB files. Replace 2 with 1000 for the full synthetic benchmark.

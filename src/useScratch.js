@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { csvPreview } from './Preview.jsx'
 import { job } from './jobs.js'
 import { useEditHistory } from './useEditHistory.js'
 import { letter } from './book/core.js'
@@ -43,13 +44,15 @@ function updateFlags(old, next) {
 }
 
 export function useScratch(
-  { saveScratch, update, route, navigate, perform, fail, busy, add, state },
+  { navigation, saveScratch, update, route, navigate, perform, fail, busy, add, state },
   comparing = false,
 ) {
   const page = comparing ? 'Compare CSVs' : 'Scratchpad'
   const key = comparing ? 'csvComparison' : 'scratch'
   const history = state[key] || (comparing ? emptyPair : [])
-  const [preview, setPreview] = useState(null)
+  const [imports, setImports] = useState([null, null])
+  const loading = useRef(new Set())
+  const commits = useRef(Promise.resolve())
   const entries = useRef(history)
   const [trail, setTrail] = useState({ past: [], future: [] })
   const [notice, notify] = useState('')
@@ -75,6 +78,13 @@ export function useScratch(
     retained.current = keep
   }, [history, trail])
 
+  // File workers run independently. Publish changes against the latest saved pair,
+  // including when a user edits the completed side while the other is importing.
+  function serialize(fn) {
+    const result = commits.current.then(fn)
+    commits.current = result.catch(() => {})
+    return result
+  }
   async function run(label, fn) {
     if (lock.current || busy) return fail('Wait for the current operation to finish.')
     lock.current = true
@@ -82,16 +92,13 @@ export function useScratch(
     const build = async (request) => {
       const target = crypto.randomUUID()
       staged.add(target)
-      return job({ action: 'scratch', target, ...request }, (_, count, data) => {
-        if (data) setPreview({ ...data, index: request.index })
-      })
+      return job({ action: 'scratch', target, ...request })
     }
     try {
-      return await perform(label, () => fn(build))
+      return await perform(label, () => (comparing ? serialize(() => fn(build)) : fn(build)))
     } finally {
       const keep = ids(entries.current)
       for (const id of staged) if (!keep.has(id)) remove(id)
-      setPreview(null)
       lock.current = false
     }
   }
@@ -100,6 +107,7 @@ export function useScratch(
     entries.current = next
   }
   function paste(load, name) {
+    const version = navigation.current
     const origin = route.page === page && active && entry ? { page, entry: entry.id } : route
     return run('Pasting', async (build) => {
       const table = await build({ op: 'paste', text: await load(), name })
@@ -107,7 +115,7 @@ export function useScratch(
       const previous = entries.current
       await publish([item, ...previous.slice(0, 19)])
       setTrail({ id: item.id, past: [], future: [], origin, evicted: previous[19] })
-      navigate({ page, entry: item.id })
+      if (version === navigation.current) navigate({ page, entry: item.id })
       notify(
         'Pasted ' +
           table.count.toLocaleString() +
@@ -136,6 +144,10 @@ export function useScratch(
   }, [route.page])
   function change(index, patch) {
     if (lock.current) return
+    if (comparing) return serialize(() => applyChange(index, patch))
+    applyChange(index, patch)
+  }
+  function applyChange(index, patch) {
     const next = entries.current.map((e) =>
       e.id === entry.id
         ? { ...e, tables: e.tables.map((s, i) => (i === index ? { ...s, ...patch } : s)) }
@@ -147,7 +159,65 @@ export function useScratch(
   function replace(item) {
     return publish(entries.current.map((e) => (e.id === item.id ? item : e)))
   }
+  function updateImport(index, fn) {
+    setImports((pair) => pair.map((item, i) => (i === index ? fn(item) : item)))
+  }
+  function remember(current) {
+    setTrail((previous) => {
+      const same = previous.id === current.id
+      return {
+        ...(same && previous.past.length < 10 ? previous : {}),
+        id: current.id,
+        past: [...(same ? previous.past : []), current].slice(-10),
+        future: [],
+      }
+    })
+  }
+  async function importFile(index, file) {
+    if (loading.current.has(index)) return fail('Already loading a table.')
+    loading.current.add(index)
+    const target = crypto.randomUUID()
+    let sample
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    updateImport(index, () => ({ file, count: 0, cancel }))
+    try {
+      const table = await job(
+        { action: 'scratch', op: 'file', file, target },
+        (_, count, data) => {
+          if (data) sample = csvPreview(target, file, data)
+          if (sample) {
+            const next = { ...sample, cancel, count: count ?? sample.count }
+            updateImport(index, () => next)
+          }
+        },
+        controller.signal,
+      )
+      await serialize(async () => {
+        controller.signal.throwIfAborted()
+        updateImport(index, (old) => ({ ...old, cancel: null }))
+        const current = entries.current[0]
+        const tables = current.tables.slice()
+        tables[index] = table
+        await replace({ ...current, tables })
+        remember(current)
+      })
+      updateImport(index, () => null)
+      return true
+    } catch (e) {
+      remove(target)
+      if (controller.signal.aborted) {
+        updateImport(index, () => null)
+        return
+      }
+      updateImport(index, (old) => (sample ? { ...old, error: e.message } : null))
+      if (!sample) fail(e.message)
+    } finally {
+      loading.current.delete(index)
+    }
+  }
   function modify(index, op, params = {}) {
+    if (comparing && op === 'file') return importFile(index, params.file)
     if (op === 'close' && entry.tables.length === 1) {
       notify('')
       navigate({ page, entry: 'empty' })
@@ -178,15 +248,7 @@ export function useScratch(
         }
       }
       await replace({ ...current, tables })
-      setTrail((previous) => {
-        const same = previous.id === current.id
-        return {
-          ...(same && previous.past.length < 10 ? previous : {}),
-          id: current.id,
-          past: [...(same ? previous.past : []), current].slice(-10),
-          future: [],
-        }
-      })
+      remember(current)
       notify(
         op === 'deduplicate'
           ? (entry.tables[index].count - tables[index].count).toLocaleString() + ' rows removed'
@@ -196,6 +258,7 @@ export function useScratch(
     })
   }
   function step(action) {
+    if (loading.current.size) return
     const back = action === 'undo'
     if (back ? !undo : !redo) return
     return run('Restoring ' + page, async () => {
@@ -243,7 +306,8 @@ export function useScratch(
     })
   }
   return {
-    preview,
+    imports,
+    closeImport: (index) => updateImport(index, () => null),
     history,
     savedTables: state.sheets.filter((sheet) => !sheet.source),
     entry,
@@ -251,8 +315,8 @@ export function useScratch(
     navigate,
     origin: trail.origin,
     notice: session ? notice : '',
-    undo: !!undo,
-    redo: !!redo,
+    undo: !!undo && !loading.current.size,
+    redo: !!redo && !loading.current.size,
     step,
     discard,
     workbook,

@@ -378,7 +378,25 @@ const sorts = [
 ]
 
 export const MakeList = React.createContext(null)
-function ColumnMenu({ anchor, close, filter, sheet, column, change, loadColumn }) {
+function ColumnMenu({ anchor, close, filter, sheet, column, change, loadColumn, rows, replaceHyphens }) {
+  const [separator, setSeparator] = useState(undefined)
+  const editable = !!replaceHyphens
+  useEffect(() => {
+    if (!editable) return
+    let live = true
+    const check = rows?.separatorFor ? rows.separatorFor(column) : job({ action: 'separator', sheet, column })
+    check.then(
+      (value) => {
+        if (live) setSeparator(value)
+      },
+      () => {
+        if (live) setSeparator('error')
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [editable, sheet, column, rows])
   const makeList = React.useContext(MakeList)
   const dialog = useRef(null)
   usePlacement(dialog, anchor, false)
@@ -391,6 +409,7 @@ function ColumnMenu({ anchor, close, filter, sheet, column, change, loadColumn }
       ref={dialog}
       className="filter-editor column-menu"
       aria-label="Column options"
+      aria-busy={editable && separator === undefined}
       onCancel={close}
       onClick={(e) => {
         if (e.target === dialog.current) close()
@@ -425,13 +444,40 @@ function ColumnMenu({ anchor, close, filter, sheet, column, change, loadColumn }
             Make list
           </button>
         )}
+        {editable && separator && (
+          <button
+            disabled={separator !== '-'}
+            title={
+              separator === 'error'
+                ? 'Could not check this column'
+                : separator === '_'
+                  ? 'No hyphens to replace'
+                  : 'Replace every hyphen in matching rows'
+            }
+            onClick={() => {
+              close()
+              replaceHyphens()
+            }}
+          >
+            Hyphens to underscores
+          </button>
+        )}
       </div>
     </dialog>,
     document.querySelector('.app'),
   )
 }
 
-export function FilterHeader({ sheet, rows, column, change, selectColumn, loadColumn, onRename }) {
+export function FilterHeader({
+  sheet,
+  rows,
+  column,
+  change,
+  selectColumn,
+  loadColumn,
+  onRename,
+  replaceHyphens,
+}) {
   const [anchor, open] = useState(null)
   const [editing, edit] = useState(false)
   function close() {
@@ -470,6 +516,7 @@ export function FilterHeader({ sheet, rows, column, change, selectColumn, loadCo
         {sheet.sort === column && <span aria-hidden="true">{sheet.desc ? ' ↓' : ' ↑'}</span>}
       </button>
       <button
+        disabled={sheet.preview}
         aria-label={title}
         title={title}
         aria-haspopup="dialog"
@@ -483,16 +530,19 @@ export function FilterHeader({ sheet, rows, column, change, selectColumn, loadCo
         (editing ? (
           <Editor {...{ sheet, rows, column, anchor, apply, close }} />
         ) : (
-          <ColumnMenu {...{ anchor, close, sheet, column, change, loadColumn }} filter={() => edit(true)} />
+          <ColumnMenu
+            {...{ anchor, close, sheet, column, change, loadColumn, rows, replaceHyphens }}
+            filter={() => edit(true)}
+          />
         ))}
     </div>
   )
 }
-export function FilterTools({ sheet, total, change, showEditor = true }) {
+export function FilterTools({ sheet, total, change, showEditor = true, disabled = false }) {
   const [anchor, open] = useState(null)
   const active = !!sheet.tableFilter?.length
   return (
-    <div className="filter-tools">
+    <div className="filter-tools" inert={disabled}>
       {showEditor && (
         <button
           aria-haspopup="dialog"

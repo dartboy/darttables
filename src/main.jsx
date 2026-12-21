@@ -1,3 +1,5 @@
+import { useImports } from './useImports.js'
+import { Progress } from './Preview.jsx'
 import { snapshot } from './pairedSources.js'
 import { SelectionMain } from './Selection.jsx'
 import { MakeList } from './Filters.jsx'
@@ -12,12 +14,13 @@ import { useEditHistory, shortcut } from './useEditHistory.js'
 import { CompareLists, DropDuplicates } from './ListTools.jsx'
 import Viewer from './book/Viewer.jsx'
 import { client } from './book/client.js'
+import { TableNumberActions } from './NumberActions.jsx'
 import Grid, { forgetSheet } from './Grid.jsx'
 import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { appendRun, job, read, retireComparison, save, stop } from './jobs.js'
 import Workflows, { PinSettings, WorkflowActions } from './Workflows.jsx'
-import { pinState, linkedRoles, sourceChange } from './workflowState.js'
+import { pinState, linkedRoles } from './workflowState.js'
 import About from './About.jsx'
 import Brand from './Brand.jsx'
 import './style.css'
@@ -55,16 +58,21 @@ function App({ initial }) {
   const darkMode = state.darkMode ?? prefersDark
   useLayoutEffect(() => applyTheme(darkMode), [darkMode])
   const [error, fail] = useState('')
-  const { route, navigate, go, pageHref, openDocument, lastTable } = useNavigation(ref, update, publish, fail)
+  const { route, navigate, go, pageHref, openDocument, lastTable, navigation } = useNavigation(
+    ref,
+    update,
+    publish,
+    fail,
+  )
   const { page } = route
   const [busy, status] = useState(''),
     [revision, reload] = useState(0)
   const [grid, show] = useState(),
     [storage, info] = useState({}),
     [offline, ready] = useState(false)
+  const [attempt, retryBook] = useState(0)
   const fresh = useRef(new Map())
   const sourceDrop = useRef(null)
-  const [sourceProgress, setSourceProgress] = useState(null)
   const active = route.active
   const { sheets, books = [] } = state,
     book = books.find((b) => b.id === active),
@@ -86,10 +94,48 @@ function App({ initial }) {
     set(next)
     return save(next, previous).catch((e) => fail('Workspace could not be saved. ' + e.message))
   }
+  // Detaching a viewer must not stop its scans. Keep one idle workbook
+  // for quick return, and close older workers as their last scan finishes.
+  function releaseBook(id) {
+    fresh.current.get(id)?.close()
+    fresh.current.delete(id)
+  }
+  function trimBooks(current) {
+    let kept = false
+    for (const [id, api] of [...fresh.current].reverse()) {
+      if (id === current || api.loadSheet.pending()) continue
+      if (kept) releaseBook(id)
+      kept = true
+    }
+  }
+  function keepBook(item, api, foreground) {
+    if (item.format === 'xlsx') {
+      api.loadSheet.onIdle = () => trimBooks(ref.current.active)
+      if (!foreground) api.loadSheet.prefetch(item.first)
+    } else if (!foreground) return api.close()
+    fresh.current.set(item.id, api)
+  }
+  const { tasks, importFiles, opening, select, remove, handoff, setHandoff } = useImports({
+    page,
+    navigation,
+    update,
+    openDocument,
+    fail,
+    keepBook,
+  })
+  const sourceTask = tasks.find((t) => t.assignment?.file === page)
+  const sourceProgress = sourceTask && { ...sourceTask.assignment, count: sourceTask.count }
   useEffect(() => {
-    for (const [id, api] of fresh.current) if (id !== active || page !== 'Workbook') api.close()
-    fresh.current.clear()
-  }, [active, page])
+    for (const id of fresh.current.keys()) {
+      const item = books.find((b) => b.id === id && !b.closed)
+      if (!item) releaseBook(id)
+      else if (item.format !== 'xlsx') {
+        if (active === id) fresh.current.delete(id)
+        else releaseBook(id)
+      }
+    }
+    trimBooks(active)
+  }, [active, books])
   function change(id, patch) {
     update({ sheets: ref.current.sheets.map((s) => (s.id === id ? { ...s, ...patch } : s)) })
   }
@@ -145,59 +191,6 @@ function App({ initial }) {
       }),
     )
   }
-  async function importFiles(files, source, assignment) {
-    await perform('Opening files', async () => {
-      await navigator.storage.persist()
-      for (const file of files) {
-        if (!/\.(csv|tsv|xlsx|ods)$/i.test(file.name)) throw Error('Choose CSV, TSV, XLSX or ODS files.')
-        const target = crypto.randomUUID()
-        const { usage, quota } = await navigator.storage.estimate()
-        if (quota - usage < file.size) throw Error('Insufficient local storage')
-        if (/\.(xlsx|ods)$/i.test(file.name)) {
-          const api = client(),
-            format = file.name.split('.').pop().toLowerCase()
-          try {
-            const meta = await api.request('open', { file, id: target, format })
-            fresh.current.set(target, api)
-            update((s) => ({
-              active: target,
-              books: [...(s.books || []), { ...meta, id: target, name: file.name, format, source }],
-            }))
-            go('Workbook')
-          } catch (e) {
-            api.close()
-            const root = await navigator.storage.getDirectory()
-            await (await root.getDirectoryHandle('tables'))
-              .removeEntry(target, { recursive: true })
-              .catch(() => {})
-            throw e
-          }
-          continue
-        }
-        try {
-          const progress = assignment ? (_, count) => setSourceProgress({ ...assignment, count }) : status
-          if (assignment) progress(null, 0)
-          const meta = await job({ action: 'import', target, file }, progress)
-          const imported = {
-            ...meta,
-            bytes: file.size,
-            id: target,
-            name: file.name,
-            source,
-            closed: source,
-            imported: Date.now(),
-          }
-          if (assignment) update((current) => sourceChange(current, imported, assignment))
-          else add(imported, !source)
-        } catch (e) {
-          await job({ action: 'remove', sheet: { id: target } }).catch(() => {})
-          throw e
-        } finally {
-          if (assignment) setSourceProgress(null)
-        }
-      }
-    })
-  }
   useEffect(() => {
     if ('serviceWorker' in navigator && import.meta.env.PROD)
       navigator.serviceWorker
@@ -210,7 +203,7 @@ function App({ initial }) {
     Promise.all([navigator.storage.estimate(), navigator.storage.persisted()]).then(([s, p]) =>
       info({ ...s, p }),
     )
-  }, [page, busy])
+  }, [page, busy, tasks.length])
   useEffect(() => {
     let live = true
     show(null)
@@ -252,7 +245,12 @@ function App({ initial }) {
   }
 
   const loaded = grid?.sheet === sheet && grid?.revision === revision
-  const available = (a) => !busy && loaded && grid[a]
+  const preview = opening || (handoff && handoff.sheet.id === active && !loaded ? handoff : null)
+  useEffect(() => {
+    if (handoff && (loaded || handoff.sheet.id !== active)) setHandoff(null)
+  }, [handoff, loaded, active])
+  const displayed = preview?.sheet ?? sheet
+  const available = (a) => !preview && !busy && loaded && grid[a]
   useEditHistory(page === 'Workbook' && sheet && !sheet.source, (a) => {
     if (available(a)) mutate(a)
   })
@@ -272,9 +270,11 @@ function App({ initial }) {
     ref.current = { ...ref.current, [key]: entries }
     set(ref.current)
   }
-  const scratchProps = { saveScratch, update, route, navigate, perform, fail, busy, add, state }
+  const scratchProps = { navigation, saveScratch, update, route, navigate, perform, fail, busy, add, state }
   const scratch = useScratch(scratchProps)
   const comparison = useScratch(scratchProps, true)
+  const background = [...tasks, ...comparison.imports.filter(Boolean)]
+  const importing = background.some((t) => t.cancel && !t.error)
   const workflow = state.catalog?.[page]
   // Preserve unsaved form inputs when a paste temporarily takes over the page.
   const formRoute = page === 'Scratchpad' ? scratch.origin : route
@@ -308,7 +308,14 @@ function App({ initial }) {
         ),
       ),
   ]
-  const strip = <Tabs {...{ books, tabs, book, route, navigate, update, change, openDocument, lastTable }} />
+  const strip = (
+    <Tabs
+      {...{ books, tabs, book, route, navigate, update, change, openDocument, lastTable }}
+      pending={tasks.filter((t) => t.preview)}
+      select={select}
+      pendingId={opening?.sheet.id}
+    />
+  )
   const current = book ? choices.find((t) => t.book === book && t.i === route.index) : sheet
   const join =
     current && !current.source && choices.some((t) => !t.source && t !== current) ? (
@@ -355,9 +362,25 @@ function App({ initial }) {
               {workflow?.description && <span className="wf-description">{workflow.description}</span>}
             </h1>
             {workflow && <WorkflowActions file={page} {...{ state, update }} />}
+            {background.map(
+              (task, index) =>
+                task.cancel &&
+                !task.error && (
+                  <span className="tools import-progress" key={task.id || 'compare' + index}>
+                    {(!preview || task.preview !== preview) && (
+                      <span title={task.file.name}>
+                        {task.file.name} · {task.count ? task.count.toLocaleString() + ' rows' : 'Opening…'}
+                      </span>
+                    )}
+                    <button aria-label={'Cancel import of ' + task.file.name} onClick={task.cancel}>
+                      Cancel import
+                    </button>
+                  </span>
+                ),
+            )}
             {busy && (
               <>
-                {sourceProgress?.file !== page && <span role="status">{busy}</span>}
+                <span role="status">{busy}</span>
                 <button onClick={stop}>Cancel job</button>
               </>
             )}
@@ -379,7 +402,7 @@ function App({ initial }) {
               </label>
             )}
           </header>
-          {error && (
+          {error && !preview?.error && (
             <div role="alert">
               {error} <button onClick={() => fail('')}>Dismiss</button>
             </div>
@@ -388,40 +411,77 @@ function App({ initial }) {
           {page === 'Scratchpad' && <Scratchpad {...scratch} />}
           {page === 'Workbook' && (
             <>
-              {book ? (
+              {book && !preview ? (
                 <Viewer
-                  key={active}
+                  key={active + ':' + attempt}
+                  retry={() => {
+                    releaseBook(active)
+                    retryBook((n) => n + 1)
+                  }}
+                  keepBook={keepBook}
+                  close={() => {
+                    const next = books.find((b) => !b.closed && b.id !== active) || tabs[0]
+                    update({
+                      books: books.map((b) => (b.id === active ? { ...b, closed: true } : b)),
+                      active: next?.id,
+                    })
+                    openDocument(next?.id, true)
+                  }}
                   initial={fresh.current.get(active)}
                   dark={darkMode}
                   strip={strip}
                   join={join}
                   {...{ book, fail, update, add, perform, go, route, navigate, busy }}
                 />
-              ) : !sheet ? (
-                <section className="welcome">
-                  <div className="symbol" aria-hidden="true">
-                    ▦
-                  </div>
-                  <h3>Open a table</h3>
-                  <p>
-                    Drop XLSX, ODS, CSV or TSV files here, or choose files from your computer. Each file opens
-                    in its own sheet.
-                  </p>
-                  <label className="primary" htmlFor="files">
-                    Choose files
-                  </label>
-                  <small>Local storage · Your originals stay untouched</small>
-                </section>
+              ) : !sheet && !preview ? (
+                <>
+                  {(tabs.length > 0 || books.some((b) => !b.closed) || tasks.some((t) => t.preview)) && strip}
+                  <section className="welcome">
+                    <div className="symbol" aria-hidden="true">
+                      ▦
+                    </div>
+                    <h3>Open a table</h3>
+                    <p>
+                      Drop XLSX, ODS, CSV or TSV files here, or choose files from your computer. Each file
+                      opens in its own sheet.
+                    </p>
+                    <label className="primary" htmlFor="files">
+                      Choose files
+                    </label>
+                    <small>Local storage · Your originals stay untouched</small>
+                  </section>
+                </>
               ) : (
                 <>
                   <Toolbar
-                    key={'toolbar-' + active}
-                    sheet={sheet}
-                    count={sheet.count}
+                    key={'toolbar-' + displayed.id}
+                    progress={
+                      preview && (
+                        <Progress
+                          preview={preview}
+                          retry={() => {
+                            remove(preview.sheet.id)
+                            importFiles([preview.file], false)
+                          }}
+                          close={() => {
+                            remove(preview.sheet.id)
+                            fail('')
+                          }}
+                        />
+                      )
+                    }
+                    sheet={displayed}
+                    count={displayed.count}
                     total={loaded ? grid.total : null}
                     change={(patch) => change(active, patch)}
                   >
                     <Menu name="Actions">
+                      <TableNumberActions
+                        sheet={displayed}
+                        total={grid?.total}
+                        disabled={!!busy || !loaded}
+                        mutate={mutate}
+                      />
                       {Object.entries(state.catalog || {}).map(
                         ([file, w]) =>
                           w.setup?.action && (
@@ -449,7 +509,7 @@ function App({ initial }) {
                       )}
                       {join}
                     </Menu>
-                    {!sheet.source &&
+                    {(!displayed.source || preview) &&
                       ['undo', 'redo'].map((a) => (
                         <button
                           key={a}
@@ -485,7 +545,7 @@ function App({ initial }) {
                       ))}
                     </Menu>
                     <OptionsMenu>
-                      {sheet.source ? (
+                      {displayed.source ? (
                         <button
                           onClick={() => output(sheet.name + ' copy', { action: 'copy', inputs: [sheet] })}
                         >
@@ -504,8 +564,13 @@ function App({ initial }) {
                     </OptionsMenu>
                   </Toolbar>
                   {strip}
-                  {loaded ? (
-                    <Grid key={sheet.id} {...{ sheet, grid, change, mutate, fail }} />
+                  {preview || loaded ? (
+                    <Grid
+                      key={displayed.id}
+                      sheet={displayed}
+                      grid={preview?.grid ?? grid}
+                      {...{ change, mutate, fail }}
+                    />
                   ) : (
                     <div className="grid">
                       <p>Requesting rows…</p>
@@ -618,7 +683,7 @@ function App({ initial }) {
                   route: formRoute,
                   navigate,
                   fail,
-                  busy,
+                  busy: busy || !!sourceTask,
                   importFiles,
                   sourceDrop,
                   sourceProgress,
@@ -632,7 +697,7 @@ function App({ initial }) {
               <h3>Workflow data</h3>
               <div className="line">
                 <button onClick={() => go('History')}>View history</button>
-                <button disabled={!!busy || !state.runs.length} onClick={deleteHistory}>
+                <button disabled={!!busy || importing || !state.runs.length} onClick={deleteHistory}>
                   Delete history
                 </button>
                 <button onClick={() => go('Sources')}>Manage sources</button>
@@ -668,7 +733,7 @@ function App({ initial }) {
                 make your workspace unavailable. Save backups regularly to protect your work.
               </p>
               <button
-                disabled={!!busy}
+                disabled={!!busy || importing}
                 onClick={() =>
                   perform('Backing up', async () => {
                     const handle = await picker('workspace.stb')
@@ -684,7 +749,7 @@ function App({ initial }) {
                   hidden
                   type="file"
                   accept=".stb"
-                  disabled={!!busy}
+                  disabled={!!busy || importing}
                   onChange={(e) => {
                     const file = e.target.files[0]
                     if (file && confirm('Replace this workspace with a trusted backup?'))
@@ -700,7 +765,7 @@ function App({ initial }) {
                 />
               </label>
               <button
-                disabled={!!busy}
+                disabled={!!busy || importing}
                 onClick={() =>
                   perform('Clearing', async () => {
                     if (confirm('Remove all local DartTables workbooks, tables, workflows and history?')) {

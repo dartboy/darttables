@@ -5,7 +5,7 @@ export function inputValue(cell) {
     (typeof cell?.value === 'boolean' ? String(cell.value).toUpperCase() : String(cell?.value ?? ''))
   )
 }
-function changed(original, input) {
+function changed(original, input, plain) {
   const cell = {
     ...original,
     value: input,
@@ -14,6 +14,10 @@ function changed(original, input) {
     type: 'str',
     formula: undefined,
     display: undefined,
+  }
+  if (plain) {
+    cell.style = undefined
+    cell.plain = true
   }
   if (input.startsWith('=')) {
     cell.formula = input
@@ -55,17 +59,17 @@ export function editor(book) {
           s.layout.merges.some(([a, b, y, x]) => r >= a && r <= y && c >= b && c <= x && (r !== a || c !== b))
         )
           throw Error('Edit the upper-left cell of a merged range.')
-        current.set(id, e)
+        current.set(id, current.get(id)?.plain ? { ...e, plain: true } : e)
       }
     const dirty = []
     for (const [id, { i, r, c }] of new Map([...previous, ...current])) {
       const input = current.get(id)?.input
-      if (input === previous.get(id)?.input) continue
+      if (input === previous.get(id)?.input && current.get(id)?.plain === previous.get(id)?.plain) continue
       dirty.push(id)
       const s = book.sheets[i],
         old = originals.get(id)
       if (input === undefined && !old) s.cells.delete(key(r, c))
-      else s.cells.set(key(r, c), input === undefined ? old : changed(old, input))
+      else s.cells.set(key(r, c), input === undefined ? old : changed(old, input, current.get(id).plain))
       if (input !== undefined) {
         s.layout.end[0] = Math.max(s.layout.end[0], r)
         s.layout.end[1] = Math.max(s.layout.end[1], c)

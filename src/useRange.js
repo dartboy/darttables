@@ -93,14 +93,14 @@ export function useRange(rows, count, columns, value, fail, { sheet, total = row
         sheet.tableFilter,
         sheet.repeated,
         sheet.related,
-        total,
       ])
     : rows
   const saved = selected.get(id)
-  const selection = saved?.view === view ? saved : null
+  const selection = saved && saved.view === view && (saved.total === total || saved.preview) ? saved : null
   const [r, c, y, x] = selection?.range || []
   useLayoutEffect(() => {
     if (!rows) return
+    if (selection?.preview && !sheet?.preview) update(id, { ...selection, total, preview: false }, true)
     if (saved && !selection) update(id, null, true)
     grids.set(id, {
       node: ref.current,
@@ -130,7 +130,7 @@ export function useRange(rows, count, columns, value, fail, { sheet, total = row
     return el
   }
   function apply(range, kind, add = false, base = selection) {
-    update(id, { ...pick(base, range, kind, add), view }, add)
+    update(id, { ...pick(base, range, kind, add), view, total, preview: sheet?.preview }, add)
   }
   function choose(a, b) {
     apply([a + offset, b, a + offset, b])
@@ -170,7 +170,11 @@ export function useRange(rows, count, columns, value, fail, { sheet, total = row
   function keyDown(e) {
     if (e.target.closest('thead,input,textarea,select,[contenteditable]')) return
     if (e.ctrlKey || e.metaKey) {
-      if (e.key.toLowerCase() === 'c' && selection) {
+      const key = e.key.toLowerCase()
+      if (key === 'a' && !e.altKey && !e.shiftKey && selection?.parts.length && total && columns) {
+        e.preventDefault()
+        apply([0, 0, total - 1, columns - 1])
+      } else if (key === 'c' && selection) {
         e.preventDefault()
         copy(fail)
       }

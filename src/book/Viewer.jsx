@@ -1,3 +1,4 @@
+import { NumberActions } from '../NumberActions.jsx'
 import { physical, arrange } from '../columns.js'
 import { useReorder } from '../useReorder.js'
 import { hasFilters } from '../filters.js'
@@ -16,6 +17,7 @@ import { inputValue } from './edit.js'
 import React, { useState, useRef, useEffect, useMemo } from 'react'
 import { axis, projectLayout, projectColumns } from './axis.js'
 import { letter, key } from './core.js'
+import { Progress } from '../Preview.jsx'
 import { client } from './client.js'
 const emptyView = {}
 const positions = new Map()
@@ -23,6 +25,9 @@ const blank = { width: 100, height: 24, h: [], w: [], freeze: [0, 0], end: [1, 1
 export default function Viewer({
   book,
   initial,
+  keepBook,
+  retry,
+  close,
   fail,
   update,
   add,
@@ -34,9 +39,11 @@ export default function Viewer({
   join,
   busy,
 }) {
-  const [snapshot, setSnapshot] = useState(book.source && initial ? true : null)
+  const [snapshot, setSnapshot] = useState(book.source && initial?.newSource ? true : null)
   const [api] = useState(() => initial || client())
   const [ready, setReady] = useState(!!initial)
+  const loadSheet = api.loadSheet
+  const [progress, setProgress] = useState({ count: 0 })
   const i = route.index
   const settings = book.views?.[i] || emptyView
   const view = useMemo(() => {
@@ -62,6 +69,7 @@ export default function Viewer({
   const [resize, setResize] = useState(null)
   const [base, setLayout] = useState(blank),
     [done, finish] = useState(false)
+  const preview = book.format === 'xlsx' && !done
   const current = done && projection.index === i && projection.view === view && projection.base === base
   // A cached preview is in source order. Keep it out of filtered or sorted views.
   const waiting = !current && (hasFilters(view) || view.sort != null || !!order)
@@ -82,12 +90,13 @@ export default function Viewer({
     () => ({
       ...view,
       workbook: true,
+      preview,
       columns: Array.from(
         { length: Math.min(16384, Math.max(32, layout.end[1] + 10, view.columnOrder?.length || 0)) },
         (_, j) => labels?.[j] || letter(sourceCol(j + 1)),
       ),
     }),
-    [view, labels, layout],
+    [view, labels, layout, preview],
   )
   const reorder = useReorder((from, to) => {
     const { columns, ...patch } = arrange(sheet, from, to)
@@ -96,6 +105,7 @@ export default function Viewer({
   })
   const facets = useMemo(
     () => ({
+      separatorFor: (column) => api.request('separator', { i, view, column }),
       colorsFor: (column) => api.request('colors', { i, view, column }),
       swatch: (color) => {
         if (!dark || settings.original) return color || 'white'
@@ -150,6 +160,7 @@ export default function Viewer({
     project({})
     grow([])
     finish(false)
+    setProgress({ count: 0 })
     const saved = positions.get(positionKey)
     select(saved?.sel || [1, 1, 1, 1])
     pendingScroll.current = saved
@@ -179,12 +190,12 @@ export default function Viewer({
   const vertical = useMemo(
     () =>
       axis(
-        order?.length ?? Math.min(1048576, Math.max(200, layout.end[0] + 50)),
+        preview ? 100 : (order?.length ?? Math.min(1048576, Math.max(200, layout.end[0] + 50))),
         layout.height,
         [...layout.h, ...heights],
         layout.freeze[0],
       ),
-    [layout, heights],
+    [layout, heights, preview],
   )
   const horizontal = useMemo(
     () =>
@@ -294,11 +305,19 @@ export default function Viewer({
   }
   useEffect(() => {
     let live = true
+    if (initial) initial.newSource = false
+    let retain = !!initial && book.format === 'xlsx'
     if (!initial)
       api
         .request('open', book)
         .then(() => {
-          if (live) setReady(true)
+          if (live) {
+            if (book.format === 'xlsx') {
+              keepBook(book, api, true)
+              retain = true
+            }
+            setReady(true)
+          }
         })
         .catch((e) => {
           if (live) fail(e.message)
@@ -308,11 +327,18 @@ export default function Viewer({
     return () => {
       live = false
       observer.disconnect()
-      api.close()
+      if (!retain) api.close()
     }
   }, [])
   useEffect(() => {
     if (!ready) return
+    if (book.format === 'xlsx')
+      return loadSheet(i, (state) => {
+        if (routeIndex.current !== i) return
+        setProgress(state)
+        if (state.layout) setLayout(state.layout)
+        finish(!!state.done)
+      })
     let live = true
     let to = 60
     async function load() {
@@ -350,7 +376,15 @@ export default function Viewer({
         rr.add(a)
         cc.add(b)
       }
-    const request = { i, rows: [...rr].map(source).filter(Boolean), cols: [...cc].map(sourceCol) }
+    const request = {
+      i,
+      cached: preview,
+      rows: [...rr]
+        .filter((n) => !preview || n <= 100)
+        .map(source)
+        .filter(Boolean),
+      cols: [...cc].map(sourceCol),
+    }
     async function refresh() {
       if (layout === blank) return
       const res = await api.request('view', request)
@@ -362,7 +396,7 @@ export default function Viewer({
     return () => {
       live = false
     }
-  }, [ready, i, rows.join(), cols.join(), r, c, layout])
+  }, [ready, i, rows.join(), cols.join(), r, c, layout, preview])
   function choose(a, b, extend = false) {
     select(extend ? [r, c, a, b] : [a, b, a, b])
   }
@@ -372,7 +406,7 @@ export default function Viewer({
   latestHistory.current = book.history
   const active = cells.get(key(source(r), sourceCol(c)))
   async function commit(batch, step) {
-    if (locking.current) return
+    if (preview || locking.current) return
     locking.current = true
     try {
       const next = batch ? [...history.slice(0, cursor), batch] : history
@@ -394,6 +428,7 @@ export default function Viewer({
     }
   }
   function begin(value = inputValue(active)) {
+    if (preview) return
     type(value)
     bar.current.focus()
     if (value === inputValue(active)) bar.current.select()
@@ -408,10 +443,16 @@ export default function Viewer({
     commit(batch)
   }
   async function copy(cut, clearOnly = false) {
-    if (!selection.parts.length) return
+    if (!selection.parts.length || (preview && cut)) return
     let result
     const load = async () =>
-      (result = await api.request('selection', { i, view, parts: selection.parts, cut, clearOnly }))
+      (result = await api.request(preview ? 'previewSelection' : 'selection', {
+        i,
+        view,
+        parts: selection.parts,
+        cut,
+        clearOnly,
+      }))
     try {
       if (clearOnly) await load()
       else if (!(await writeCopy(load, fail, notify))) return
@@ -423,6 +464,15 @@ export default function Viewer({
     } catch (e) {
       fail(e.message)
     }
+  }
+  function transformColumns(operation, cols) {
+    perform('Updating columns', async () => {
+      const batch = await api.request('transform', { i, view, operation, cols })
+      if (!batch.length || routeIndex.current !== i) return
+      if (latestHistory.current !== book.history)
+        throw Error('The worksheet changed. Select the columns again.')
+      await commit(batch)
+    })
   }
   function stepHistory(action) {
     const step = action === 'undo' ? -1 : 1
@@ -437,7 +487,10 @@ export default function Viewer({
     }
     if (e.ctrlKey || e.metaKey) {
       const k = e.key.toLowerCase()
-      if (k === 'c' || k === 'x') {
+      if (k === 'a' && !e.altKey && !e.shiftKey && selection.parts.length && lastRow) {
+        e.preventDefault()
+        select([1, 1, preview ? Math.min(100, lastRow) : lastRow, lastCol])
+      } else if (k === 'c' || k === 'x') {
         e.preventDefault()
         copy(k === 'x')
       }
@@ -644,21 +697,26 @@ export default function Viewer({
                   sheet={sheet}
                   column={b - 1}
                   rows={facets}
+                  replaceHyphens={
+                    current && ready && !busy && draft === null
+                      ? () => transformColumns('underscores', [b])
+                      : undefined
+                  }
                   change={change}
                   loadColumn={() => api.request('column', { i, view, column: b - 1 })}
                   selectColumn={(_, ev) => {
                     const first = (view.header || 0) + 1
                     const last = order?.length ?? layout.end[0]
-                    if (!current || last < first) return
+                    if ((!current && !preview) || last < first) return
                     scroller.current.focus({ preventScroll: true })
-                    select([first, b, last, b], 'column', additive(ev))
+                    select([first, b, preview ? Math.min(100, last) : last, b], 'column', additive(ev))
                   }}
                 />
                 <span
                   className="width-grip"
                   title="Drag to resize · Double-click to fit"
-                  onMouseDown={(ev) => resizeColumn(ev, b)}
-                  onDoubleClick={() => fit(b)}
+                  onMouseDown={(ev) => !preview && resizeColumn(ev, b)}
+                  onDoubleClick={() => !preview && fit(b)}
                 />
               </>
             )
@@ -687,7 +745,14 @@ export default function Viewer({
 
   return (
     <>
-      <Toolbar key={i} sheet={sheet} change={change} count={projection.count} total={current ? total : null}>
+      <Toolbar
+        progress={preview && <Progress preview={progress} retry={retry} close={close} />}
+        key={i}
+        sheet={sheet}
+        change={change}
+        count={projection.count}
+        total={current ? total : null}
+      >
         {view.sort != null && <button onClick={() => change({ sort: null })}>Clear sort</button>}
         {hasSections && view.sections !== false && view.sort != null && (
           <label>
@@ -700,6 +765,13 @@ export default function Viewer({
           </label>
         )}
         <Menu name="Actions">
+          <NumberActions
+            parts={selection.parts}
+            first={firstRow}
+            last={lastRow}
+            disabled={!ready || !current || !!busy || draft !== null}
+            apply={transformColumns}
+          />
           <button disabled={!ready || draft !== null} onClick={() => setSnapshot(false)}>
             Open as table
           </button>
@@ -808,7 +880,7 @@ export default function Viewer({
         </label>
         <input
           id="formula-input"
-          disabled={!source(r)}
+          disabled={preview || !source(r)}
           aria-label="Formula bar"
           ref={bar}
           className="formula-bar"
@@ -833,7 +905,7 @@ export default function Viewer({
         {(projection.stale || [...cells.values()].some((v) => v.stale)) && (
           <small>⚠ Highlighted results may be stale</small>
         )}
-        {!done && <small>Loading worksheet… {layout.end[0]} rows</small>}
+        {!done && !preview && <small>Loading worksheet… {layout.end[0]} rows</small>}
       </div>
       <div
         className={'paper' + (settings.original || !dark ? ' original-colors' : '')}
@@ -843,6 +915,7 @@ export default function Viewer({
         aria-label={book.sheets[i].name}
         onPaste={(e) => {
           e.preventDefault()
+          if (preview) return
           const text = e.clipboardData.getData('text/plain').replace(/\r?\n$/, '')
           if (text.length > 2000000) return fail('Paste up to 2 MB at a time')
           fill(Papa.parse(text, { delimiter: '\t' }).data)

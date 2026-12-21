@@ -111,6 +111,9 @@ await browserTest('dist', async (p) => {
   assert.equal(await p.locator('[data-range-row][aria-selected=true]').count(), 10)
   await cell(1).click(add)
   await copy(list.filter((_, i) => i !== 2 && i !== 101).join('\r\n'), '108 values')
+  await cell(1).click()
+  await p.keyboard.press('Meta+a')
+  await copy(list.join('\r\n'), '110 values')
   await p.getByRole('link', { name: 'Settings', exact: true }).click()
   await p.getByRole('switch', { name: 'Dark mode' }).click()
   await paste('Light mode\nTest')
@@ -122,12 +125,29 @@ await browserTest('dist', async (p) => {
   await p.setViewportSize({ width: 1440, height: 860 })
   await p.getByRole('link', { name: 'Workbook', exact: true }).first().click()
   await p.locator('#files').setInputFiles({
+    name: 'table.csv',
+    buffer: Buffer.from('First,Second\na,b\nc,delta'),
+    mimeType: 'text/csv',
+  })
+  await cell(1, 1).click()
+  await p.keyboard.press('Meta+a')
+  await copy('a\tb\r\nc\tdelta', '2 rows')
+  await cell(1, 1).dblclick()
+  const editor = cell(1, 1).locator('input')
+  await editor.press('End')
+  await editor.press('ControlOrMeta+a')
+  assert.deepEqual(await editor.evaluate((el) => [el.selectionStart, el.selectionEnd]), [0, 5])
+  await editor.press('Escape')
+  await p.locator('#files').setInputFiles({
     name: 'pin.xlsx',
     buffer: Buffer.from(fixture('xlsx')),
     mimeType: 'application/octet-stream',
   })
   const sheet = (id) => p.locator('[data-cell="' + id + '"]')
   await p.getByText('Nick', { exact: true }).waitFor()
+  await sheet('B2').click()
+  await p.keyboard.press('Meta+a')
+  await copy('Name\t1\r\nNick\t2', '2 rows')
   await sheet('A1').click()
   await sheet('B2').click(add)
   await copy('Name\t\r\n\t2', '2 values', 'x')

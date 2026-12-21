@@ -177,7 +177,7 @@ export default function Grid({
               {sheet.columns.map((c, i) => (
                 <th
                   key={i}
-                  {...(header === null && sheet.columns.length > 1 && reorder(i))}
+                  {...(!sheet.preview && header === null && sheet.columns.length > 1 && reorder(i))}
                   style={
                     resizable && sheet.widths?.[i]
                       ? { minWidth: sheet.widths[i], maxWidth: sheet.widths[i] }
@@ -191,6 +191,11 @@ export default function Grid({
                       sheet={sheet}
                       column={i}
                       change={filterChange}
+                      replaceHyphens={
+                        sheet.source || sheet.flags
+                          ? undefined
+                          : () => mutate('transform', { operation: 'underscores', cols: [i] })
+                      }
                       selectColumn={range.selectColumn}
                       onRename={sheet.source || sheet.flags ? undefined : setHeader}
                     />
@@ -283,7 +288,9 @@ export default function Grid({
           {sheet.flags
             ? 'Read-only result'
             : sheet.source
-              ? 'Read-only source'
+              ? sheet.preview
+                ? 'Preview'
+                : 'Read-only source'
               : 'Double-click a cell to edit'}
         </small>
       </footer>

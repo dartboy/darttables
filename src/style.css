@@ -1335,3 +1335,16 @@ td[data-range-row]:focus,
   box-shadow: 0 3px 10px #0003;
   white-space: nowrap;
 }
+
+.import-progress {
+  max-width: 100%;
+  font-size: var(--size-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.import-progress > span {
+  max-width: min(36vw, 30ch);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

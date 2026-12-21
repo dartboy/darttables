@@ -55,3 +55,17 @@ Run `npm run bench:compare -- 10000000 1000 100` for sparse changes, or `npm run
 | 1M rows, 1 GB, 999,997 changed | 16 s | 2 s | 39 s | 13 s | 523,168 KiB | 6.19 GB |
 
 These single-run measurements use rounded elapsed seconds and sample the largest individual Chrome process every two seconds. The two exports contained 20,001 and 1,999,997 lines including their headers. The fixtures have no embedded newlines. Unsorted keys, more columns and different browser storage quotas can change throughput and space requirements.
+
+## Fixed file previews
+
+Run `npm run bench:preview` with Chrome installed. The timer starts when the file input changes. The first measurement samples the first visible data cell on an animation frame. The second waits for the loading indicator to clear. In Compare CSVs this measures both imports and excludes subsequent matching. The browser smoke tests separately check that preview cells can be selected and copied.
+
+Local runs on an Apple M2 with headless Chrome 159 used fresh profiles and synthetic files. Each CSV contained 999,999 two-column records. The XLSX fixture had 56,002 rows on its first sheet and a small second sheet.
+
+| Input | First visible cells (ms) | Imports ready (ms) |
+| --- | --- | --- |
+| Workbook CSV, 100 MB | 74, 174 | 4,468, 8,255 |
+| Compare CSVs, two 100 MB inputs | 142, 197 for both panes | 15,412, 12,128 |
+| Workbook XLSX, 9.92 MB | 960, 745, 408 | 2,024, 1,841, 1,259 |
+
+Before the change the same single CSV showed its first cells after 4,337 ms in one run. XLSX already had an early view. These samples show time to first data on this machine. They do not establish a speedup for full imports or a guarantee for other files.
