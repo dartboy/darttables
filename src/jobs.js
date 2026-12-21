@@ -140,22 +140,29 @@ export function job(request, onProgress, signal) {
       : viewer
     if (!heavy) viewer.dataset = request.sheet.id
     const staging = request.action === 'snapshot' ? [request.target] : []
+    // SQLite executes synchronously. A shared flag is visible during a query
+    // even while the viewer cannot process another message.
+    const interrupt =
+      signal && request.action === 'values' && request.search?.length && globalThis.crossOriginIsolated
+        ? new Int32Array(new SharedArrayBuffer(4))
+        : null
     let abort
     return new Promise((resolve, reject) => {
-      abort = () => reject(signal.reason)
-      if (heavy) signal?.addEventListener('abort', abort, { once: true })
+      abort = () => (interrupt ? Atomics.store(interrupt, 0, 1) : reject(signal.reason))
+      if (heavy || interrupt) signal?.addEventListener('abort', abort, { once: true })
       if (heavy && !independent) cancel = () => reject(Error('Cancelled'))
       worker.onmessage = ({ data }) => {
         if (data.staging) return staging.push(data.staging)
         if (data.progress) return onProgress?.(data.progress, data.count, data.preview)
-        if (data.error) reject(Error(data.error))
+        if (interrupt && signal.aborted) reject(signal.reason)
+        else if (data.error) reject(Error(data.error))
         else resolve(data.result)
       }
       worker.onerror = (e) => {
         if (!heavy) viewer = null
         reject(Error(e.message || 'Worker stopped'))
       }
-      worker.postMessage(request)
+      worker.postMessage(interrupt ? { ...request, interrupt } : request)
     })
       .finally(() => {
         signal?.removeEventListener('abort', abort)
@@ -181,7 +188,7 @@ export function job(request, onProgress, signal) {
         throw error
       })
   }
-  // Cancel queued lookups only. A running viewer must retain its locks until
+  // Web Locks cancel queued lookups. A running viewer must retain its locks until
   // SQLite closes the connection and the shared worker can accept another job.
   const pending = ['values', 'separator'].includes(request.action) && signal ? { signal } : {}
   function lock(keys) {

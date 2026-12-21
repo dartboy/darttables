@@ -14,6 +14,10 @@ await browserTest('dist', async (p) => {
   const upload = (...files) => p.locator('input[type=file]').first().setInputFiles(files)
   const box = p.getByRole('dialog')
   const capture = async (name) => {
+    // Let the ResizeObserver reposition the dialog after its contents grow.
+    await box.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
     const bounds = await box.boundingBox(),
       viewport = p.viewportSize()
     assert(
@@ -77,6 +81,14 @@ await browserTest('dist', async (p) => {
   assert.equal(await box.getByRole('checkbox').count(), 2)
   await click('All')
   await search.fill('item2')
+  await choice('item20').waitFor()
+  await click('Exact')
+  await choice('item20').waitFor({ state: 'detached' })
+  await choice('item2').waitFor()
+  assert.equal(await box.locator('.choices input').count(), 1)
+  await search.fill('ITEM2')
+  await visible('No matching values')
+  await click('Exact')
   await choice('item20').waitFor()
   await click('None')
   await search.fill('item249')

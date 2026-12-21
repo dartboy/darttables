@@ -4,12 +4,12 @@ import { isFlags, searchTest } from './filters.js'
 // Retained by the viewer worker. Charge for strings and per-row overhead.
 const pages = new Map()
 let bytes = 0
-function remember(key, rows) {
+function remember(key, rows, context, needle) {
   const cost = 2 * key.length + rows.reduce((n, [v]) => n + 96 + 2 * (v?.length || 0), 0)
   if (cost > 1024 * 1024) return
   bytes += cost - (pages.get(key)?.cost || 0)
   pages.delete(key)
-  pages.set(key, { rows, cost })
+  pages.set(key, { rows, cost, context, needle })
   while (bytes > 4 * 1024 * 1024 || pages.size > 64) {
     const oldest = pages.keys().next().value
     bytes -= pages.get(oldest).cost
@@ -113,6 +113,16 @@ export async function facetValues(m, query, run, register) {
   const key = JSON.stringify([context, search, after, limit])
   const page = pages.get(key)
   if (page) return page.rows
+  // Only complete, first-page contains results are supersets of a refinement.
+  // Compare folded strings because appending text can change Unicode casing.
+  const needle = typeof search === 'string' ? search.toLowerCase() : null
+  if (needle && after == null) {
+    for (const entry of pages.values()) {
+      if (entry.context !== context || !needle.startsWith(entry.needle)) continue
+      const matches = entry.rows.filter(([v]) => (v ?? '').toLowerCase().includes(needle))
+      return limit == null ? matches : matches.slice(0, limit)
+    }
+  }
   const selected = sheet.columnFilters?.[column]?.values || []
   const dictionary = sheet.count >= 50000 && !isFlags(sheet, column) && !view(sheet, column).where
   let all = pages.get(context)?.rows
@@ -152,6 +162,8 @@ export async function facetValues(m, query, run, register) {
   if (!search.length && after == null && (limit == null || rows.length < limit) && rows.length <= 2048) {
     remember(context, rows)
     if (dictionary && !selected.length) saveCounts(run, name, rows)
+  } else if (needle && after == null && (limit == null || rows.length < limit) && rows.length <= 2048) {
+    remember(key, rows, context, needle)
   } else if (limit) remember(key, rows)
   return rows
 }

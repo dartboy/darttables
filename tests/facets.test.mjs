@@ -107,3 +107,47 @@ test('index preparation respects quota and per-dataset limits and restores page 
     db.close()
   }
 })
+
+test('refinements reuse only complete contains results for the same view and revision', async () => {
+  const db = new DatabaseSync(':memory:')
+  let scans = 0
+  const query = (sql, args = []) => {
+    if (sql.includes('FROM rows')) scans++
+    return db
+      .prepare(sql)
+      .all(...args)
+      .map(Object.values)
+  }
+  const sheet = { id: 'refine', columns: ['Code', 'Group'], count: 4 }
+  const load = (search, options = {}) =>
+    facetValues(
+      { sheet, column: 0, limit: 3, search, ...options },
+      query,
+      () => {},
+      () => {},
+    )
+  try {
+    db.exec(
+      "CREATE TABLE rows(c0 TEXT,c1 TEXT); INSERT INTO rows VALUES('ABC','1'),('ABCD','2'),('ABD','2'),('XYZ','1')",
+    )
+    assert.equal((await load('a')).length, 3)
+    assert.deepEqual(await load('abc'), [
+      ['ABC', 1],
+      ['ABCD', 1],
+    ])
+    assert.equal(scans, 2)
+    assert.deepEqual(await load('AbCd', { limit: undefined }), [['ABCD', 1]])
+    assert.deepEqual(await load('abcde'), [])
+    assert.equal(scans, 2)
+    assert.deepEqual(await load(['ABC']), [['ABC', 1]])
+    assert.deepEqual(await load('abcd', { sheet: { ...sheet, filter: '1' } }), [])
+    assert.equal(scans, 4)
+    db.exec("UPDATE rows SET c0='changed' WHERE c0='ABCD'; PRAGMA user_version=1")
+    assert.deepEqual(await load('abcd'), [])
+    assert.equal(scans, 5)
+    assert.deepEqual(await load('abcdx'), [])
+    assert.equal(scans, 5)
+  } finally {
+    db.close()
+  }
+})

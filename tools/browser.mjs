@@ -18,11 +18,13 @@ export async function browserTest(root, fn) {
       const path = resolve(dir, '.' + (req.url === '/' ? '/index.html' : req.url))
       if (!path.startsWith(dir + sep)) throw Error()
       const file = await readFile(path)
-      if (root === 'dist')
-        res.setHeader(
-          'Content-Security-Policy',
-          (await readFile('dist/_headers', 'utf8')).split('Content-Security-Policy: ')[1].split('\n')[0],
-        )
+      if (root === 'dist') {
+        const headers = (await readFile('dist/_headers', 'utf8')).split('/sw.js')[0]
+        for (const line of headers.trim().split('\n').slice(1)) {
+          const [name, value] = line.trim().split(': ')
+          res.setHeader(name, value)
+        }
+      }
       res.setHeader(
         'Content-Type',
         {

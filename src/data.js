@@ -86,15 +86,40 @@ export function distinctQuery(sheet, i, search, limit, after) {
     constraints.push('v > ?')
     args.push(after)
   }
-  if (Array.isArray(search) && search.length) {
+  if (Array.isArray(search) && search.length === 1) {
+    constraints.push('v = ?')
+    args.push(search[0])
+  } else if (Array.isArray(search) && search.length) {
     constraints.push('v IN (SELECT value FROM json_each(?))')
     args.push(JSON.stringify(search))
+  }
+  // Reject nonmatches before grouping. SQLite lower() folds ASCII only.
+  // U+0130 and U+212A can introduce ASCII i and k when JS lowercases text.
+  let unicode = false
+  if (typeof search === 'string' && search.length) {
+    const needle = search.toLowerCase()
+    if (/[^\x00-\x7f]/.test(needle)) {
+      // ASCII text cannot fold to a non-ASCII needle. Run the fallback once
+      // per remaining group, even on columns with many duplicate values.
+      constraints.push('length(CAST(v AS blob))<>length(v)')
+      unicode = true
+    } else {
+      const match = /[a-z]/.test(needle) ? 'instr(lower(v),?)' : 'instr(v,?)'
+      if (/[ik]/.test(needle)) {
+        constraints.push(
+          'CASE WHEN length(CAST(v AS blob))=length(v) THEN ' + match + ' ELSE filter_match(?,v) END',
+        )
+        args.push(needle, checks.push(searchTest(search)) - 1)
+      } else {
+        constraints.push(match)
+        args.push(needle)
+      }
+    }
   }
   let source = valueSource(sheet, i) + where
   if (constraints.length) source += (where ? ' AND ' : ' WHERE ') + constraints.join(' AND ')
   let sql = 'SELECT v,count(*) AS n FROM (' + source + ') GROUP BY v'
-  // Test substrings once per group, preserving JavaScript Unicode case handling.
-  if (typeof search === 'string' && search.length) {
+  if (unicode) {
     sql += ' HAVING filter_match(?,v)'
     args.push(checks.push(searchTest(search)) - 1)
   }

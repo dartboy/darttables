@@ -162,7 +162,7 @@ test('plain indexed pages seek without a temporary grouping tree', () => {
   const db = new DatabaseSync(':memory:')
   try {
     db.exec('CREATE TABLE rows(c0 TEXT); CREATE INDEX ix ON rows(c0)')
-    for (const search of ['', ['abc', 'xyz']]) {
+    for (const search of ['', ['abc'], ['abc', 'xyz']]) {
       const { sql, args } = distinctQuery(sheet, 0, search, 201, 'AAA')
       const plan = db
         .prepare('EXPLAIN QUERY PLAN ' + sql)
@@ -170,9 +170,28 @@ test('plain indexed pages seek without a temporary grouping tree', () => {
         .map((r) => r.detail)
         .join(' ')
       assert.match(plan, /SEARCH rows USING COVERING INDEX/)
+      if (search.length === 1) assert.match(plan, /c0=\?/)
       assert.doesNotMatch(plan, /TEMP B-TREE/)
     }
   } finally {
     db.close()
   }
+})
+
+test('native contains preserves literal punctuation, Unicode folding and exact code semantics', () => {
+  const data = ['C-001', 'C-001', 'c-001', 'XC-001', '%_?', 'Été', 'İ', 'K', 'ΟΣ', '😀', 'Mix'].map((v) => [
+    v,
+    '',
+  ])
+  const all = run(sheet, [0, ''], data)
+  for (const needle of ['C-0', '001', '%_', '?', 'été', 'i', 'K', 'ΟΣ', '😀', 'mix']) {
+    assert.deepEqual(
+      run(sheet, [0, needle], data),
+      all.filter(([v]) => v.toLowerCase().includes(needle.toLowerCase())),
+    )
+  }
+  for (const needle of ['C-001', '001', '%_', ['C-001']]) {
+    assert.equal(distinctQuery(sheet, 0, needle).checks.length, 0)
+  }
+  assert.deepEqual(run(sheet, [0, ['C-001']], data), [['C-001', 2]])
 })

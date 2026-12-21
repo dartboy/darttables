@@ -110,6 +110,10 @@ th .column-label {
   padding: 5px;
   border-color: transparent;
 }
+.filter-editor button.exact-search[aria-pressed='true'] {
+  background: var(--active);
+  border-color: currentColor;
+}
 .filter-editor small,
 .preview {
   color: var(--muted);

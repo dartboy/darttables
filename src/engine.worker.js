@@ -6,6 +6,9 @@ import init from '@sqlite.org/sqlite-wasm'
 import Papa from 'papaparse'
 import { field, labels, view, joinSQL, valueSource } from './data.js'
 import { facetValues, importCounts, invalidateFacets } from './facets.js'
+// Only the synchronous access handle pool is used. Isolated origins also
+// enable SQLite's proxy-based VFSes, which would spawn unused workers.
+globalThis.sqlite3ApiConfig = { disable: { vfs: { opfs: true, 'opfs-wl': true } } }
 let sqlite, db
 const pools = new Map()
 async function pool(id) {
@@ -313,7 +316,11 @@ async function execute(m) {
         ') WHERE v NOT IN (SELECT value FROM json_each(?)) LIMIT 1',
       [JSON.stringify(m.values)],
     ).length
-  if (action === 'values') return facetValues(m, query, run, registerFilters)
+  if (action === 'values') {
+    if (m.interrupt)
+      sqlite.capi.sqlite3_progress_handler(db.pointer, 10000, () => Atomics.load(m.interrupt, 0), 0)
+    return facetValues(m, query, run, registerFilters)
+  }
   const { where, order, args, checks } = view(sheet)
   registerFilters(checks)
   if (action === 'separator') {

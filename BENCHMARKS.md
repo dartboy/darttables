@@ -90,3 +90,18 @@ Headless Chrome 159 on macOS, in milliseconds. Each column represents one run. T
 The first code popup missed the provisional two-second goal. Building a persistent index trades first-use time and disk space for subsequent reads. Cached opens and search met 50 ms, the reloaded indexed lookup met 200 ms and pagination met 100 ms. The stopwatch excludes CSV import, which now gathers counts for up to eight short, repetitive columns in files of at least 1 MB. Existing datasets can populate counts on their first unfiltered lookup. Filter combinations and substring searches over millions of distinct values may still scan large amounts of data.
 
 For datasets with at least 50,000 rows, the worker can retain up to 32 small count dictionaries and create up to two filter indexes. Index creation requires at least 256 distinct values in a 512-row sample, estimated growth at most 384 MiB per index and free quota above three times that estimate. These are per-dataset limits. A skipped index leaves the ordinary query available. The viewer cache separately retains at most 64 entries with an estimated 4 MiB total budget. Edits invalidate counts and cached pages transactionally. SQLite maintains indexes automatically.
+
+### Searching an indexed code column
+
+The same benchmark now also searches the reloaded code column. A run on 10 million rows in headless Chrome 159 on macOS produced these timings.
+
+| Operation | Elapsed (ms) |
+| --- | ---: |
+| Type C099999 and show the final 100 codes, including debounce | 1,289 |
+| Extend to C09999999 using the complete 100 matches | 22 |
+| Replace a running search for missing with an exact lookup of C00000123, including toggle | 34 |
+| Look up C09999999 in Exact mode | 29 |
+
+The harness checks for a SQLite interrupt response on runs of at least one million rows. The interruption requires the cross-origin isolation headers in `public/_headers`. A separate one-million-row trial found the last 100 codes in 283 ms, compared with 1,584 ms before these search changes. These are single observations and include browser scheduling.
+
+Contains searches can still scan the entire index when matches are rare. SQL checks literal substrings before grouping and falls back to JavaScript for Unicode casing where needed. Only complete results from the beginning of a search with up to 2,048 entries are eligible for refinement within the existing cache budget. A full first page with more results available cannot establish that a longer query has no matches. Exact uses case-sensitive equality and can seek directly on the existing column index.

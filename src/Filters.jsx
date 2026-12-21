@@ -142,7 +142,9 @@ function ColorChoices({ rows, column, selected = [], update }) {
 }
 
 function Checklist({ sheet, column, rows, draft, update, setBusy }) {
-  const [search, find] = useState(''),
+  const [input, find] = useState(''),
+    [exact, setExact] = useState(false),
+    search = useMemo(() => (exact && typeof input === 'string' && input ? [input] : input), [exact, input]),
     [limit, more] = useState(pageSize),
     [result, show] = useState(null),
     [error, fail] = useState('')
@@ -160,13 +162,18 @@ function Checklist({ sheet, column, rows, draft, update, setBusy }) {
     const previous =
       !rows && result?.length === limit - pageSize + 1 && limit > pageSize ? result.slice(0, -1) : []
     fail('')
+    const refinement =
+      cached.current?.sheet === sheet &&
+      cached.current?.column === column &&
+      typeof search === 'string' &&
+      search.toLowerCase().startsWith(cached.current.needle)
     const timer = setTimeout(
       () =>
         load(limit + 1 - previous.length, previous.at(-1)?.[0], controller.signal).then(
           (data) => {
             if (controller.signal.aborted) return
-            if (!rows && !search.length && !previous.length && data.length <= pageSize) {
-              cached.current = { sheet, column }
+            if (!rows && typeof search === 'string' && !previous.length && data.length <= pageSize) {
+              cached.current = { sheet, column, needle: search.toLowerCase() }
             }
             show(previous.concat(data))
           },
@@ -174,7 +181,7 @@ function Checklist({ sheet, column, rows, draft, update, setBusy }) {
             if (!controller.signal.aborted) fail(e.message)
           },
         ),
-      search.length && !(cached.current?.sheet === sheet && cached.current?.column === column) ? 140 : 0,
+      search.length && !refinement && !Array.isArray(search) ? 140 : 0,
     )
     return () => {
       controller.abort()
@@ -221,20 +228,37 @@ function Checklist({ sheet, column, rows, draft, update, setBusy }) {
   return (
     <>
       {rows?.colorsFor && <ColorChoices {...{ rows, column, update }} selected={draft.colors} />}
-      <input
-        type="search"
-        aria-label="Search values"
-        placeholder="Search values, or paste a list"
-        value={Array.isArray(search) ? search.join(', ') : search}
-        onChange={(e) => query(e.target.value)}
-        onPaste={(e) => {
-          const text = e.clipboardData.getData('text')
-          if (/[\t\n\r]/.test(text)) {
-            e.preventDefault()
-            query([...new Set(text.replace(/\r?\n$/, '').split(/\r\n|[\r\n\t]/))])
-          }
-        }}
-      />
+      <div className="filter-line">
+        <input
+          type="search"
+          aria-label="Search values"
+          placeholder="Search values, or paste a list"
+          value={Array.isArray(input) ? input.join(', ') : input}
+          onChange={(e) => query(e.target.value)}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text')
+            if (/[\t\n\r]/.test(text)) {
+              e.preventDefault()
+              query([...new Set(text.replace(/\r?\n$/, '').split(/\r\n|[\r\n\t]/))])
+            }
+          }}
+        />
+        {!rows && (
+          <button
+            type="button"
+            className="exact-search"
+            title="Match the entire value, including capitalization"
+            aria-pressed={exact || Array.isArray(input)}
+            disabled={Array.isArray(input)}
+            onClick={() => {
+              setExact(!exact)
+              if (input) query(input)
+            }}
+          >
+            Exact
+          </button>
+        )}
+      </div>
       <div className="filter-line">
         <button onClick={() => bulk(true)}>All</button>
         <button onClick={() => bulk(false)}>None</button>

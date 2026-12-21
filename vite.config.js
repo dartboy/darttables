@@ -17,6 +17,10 @@ export default {
     include: ['@formulajs/formulajs', 'ssf', 'saxes', 'fflate'],
     exclude: ['@sqlite.org/sqlite-wasm'],
   },
-  server: { host: '127.0.0.1', fs: { allow: [process.cwd()] } },
+  server: {
+    headers: Object.fromEntries(Object.entries(headers).filter(([key]) => key.startsWith('Cross-Origin-'))),
+    host: '127.0.0.1',
+    fs: { allow: [process.cwd()] },
+  },
   preview: { headers },
 }

@@ -96,6 +96,42 @@ try {
     await popup('Status', 'reloaded status')
     await close()
     await popup('Code', 'reloaded code')
+    const input = p.getByRole('dialog').getByRole('searchbox')
+    const last = 'C' + String(count - 1).padStart(8, '0')
+    const prefix = last.slice(0, -2)
+    const start = performance.now()
+    await input.fill(prefix)
+    await p.locator('dialog .choices input').nth(99).waitFor()
+    assert.equal(await p.locator('dialog .choices input').count(), 100)
+    console.log('contains, last 100 codes', Math.round(performance.now() - start), 'ms')
+    await time('narrow to one code', input, last, true)
+    // Observe the actual worker response so stale UI suppression alone cannot pass.
+    await p.evaluate(() => {
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (job, ...args) {
+        if (job.search === 'missing') {
+          window.started = true
+          this.addEventListener(
+            'message',
+            ({ data }) => {
+              window.stopped = data.error || 'completed'
+            },
+            { once: true },
+          )
+        }
+        return post.call(this, job, ...args)
+      }
+    })
+    await input.fill('missing')
+    await p.waitForFunction(() => window.started)
+    const replacement = performance.now()
+    await p.getByRole('button', { name: 'Exact', exact: true }).evaluate((el) => el.click())
+    await time('exact code after replacement', input, 'C00000123', true)
+    console.log('replace running search including click', Math.round(performance.now() - replacement), 'ms')
+    const stopped = await p.evaluate(() => window.stopped)
+    console.log('obsolete query', stopped)
+    if (count >= 1000000) assert.match(stopped, /interrupt/i)
+    await time('exact last code', input, last, true)
   })
 } finally {
   await rm(dir, { recursive: true, force: true })
