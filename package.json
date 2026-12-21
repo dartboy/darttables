@@ -15,7 +15,8 @@
     "verify": "npm test && npm run smoke && npm run check",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "test:spreadsheet": "node --test tests/spreadsheet*.test.mjs",
-    "bench:spreadsheet": "npm run build && node tools/bench-spreadsheet.mjs"
+    "bench:spreadsheet": "npm run build && node tools/bench-spreadsheet.mjs",
+    "bench:filters": "npm run build && node tools/bench-filters.mjs"
   },
   "dependencies": {
     "@formulajs/formulajs": "4.6.1",

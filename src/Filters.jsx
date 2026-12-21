@@ -147,30 +147,37 @@ function Checklist({ sheet, column, rows, draft, update, setBusy }) {
     [result, show] = useState(null),
     [error, fail] = useState('')
   const { values, exclude } = draft
+  const cached = useRef(null)
   const choices = useMemo(() => new Set(values), [values])
-  const load = async (max) =>
+  const load = async (max, after, signal) =>
     rows?.valuesFor
       ? rows.valuesFor(column, search, max)
       : rows
         ? listValues(sheet, rows, column, search, max)
-        : job({ action: 'values', sheet, column, search, limit: max })
+        : job({ action: 'values', sheet, column, search, limit: max, after }, undefined, signal)
   useEffect(() => {
-    let live = true
+    const controller = new AbortController()
+    const previous =
+      !rows && result?.length === limit - pageSize + 1 && limit > pageSize ? result.slice(0, -1) : []
     fail('')
     const timer = setTimeout(
       () =>
-        load(limit + 1).then(
+        load(limit + 1 - previous.length, previous.at(-1)?.[0], controller.signal).then(
           (data) => {
-            if (live) show(data)
+            if (controller.signal.aborted) return
+            if (!rows && !search.length && !previous.length && data.length <= pageSize) {
+              cached.current = { sheet, column }
+            }
+            show(previous.concat(data))
           },
           (e) => {
-            if (live) fail(e.message)
+            if (!controller.signal.aborted) fail(e.message)
           },
         ),
-      search.length ? 140 : 0,
+      search.length && !(cached.current?.sheet === sheet && cached.current?.column === column) ? 140 : 0,
     )
     return () => {
-      live = false
+      controller.abort()
       clearTimeout(timer)
     }
   }, [search, limit, sheet, column, rows])
@@ -378,23 +385,44 @@ const sorts = [
 ]
 
 export const MakeList = React.createContext(null)
+// Release the viewer between ranges so opening a filter never waits for a
+// full-column separator scan. Row IDs can be sparse in snapshots.
+async function separatorFor(sheet, column, signal) {
+  let start = 0,
+    found = null
+  while (true) {
+    const { value, end, last } = await job({ action: 'separator', sheet, column, start }, undefined, signal)
+    if (value === '-') return value
+    if (value) found = value
+    if (end >= last) return found
+    start = end
+  }
+}
 function ColumnMenu({ anchor, close, filter, sheet, column, change, loadColumn, rows, replaceHyphens }) {
   const [separator, setSeparator] = useState(undefined)
   const editable = !!replaceHyphens
   useEffect(() => {
     if (!editable) return
-    let live = true
-    const check = rows?.separatorFor ? rows.separatorFor(column) : job({ action: 'separator', sheet, column })
-    check.then(
-      (value) => {
-        if (live) setSeparator(value)
-      },
+    const controller = new AbortController()
+    const timer = setTimeout(
       () => {
-        if (live) setSeparator('error')
+        const check = rows?.separatorFor
+          ? rows.separatorFor(column)
+          : separatorFor(sheet, column, controller.signal)
+        check.then(
+          (value) => {
+            if (!controller.signal.aborted) setSeparator(value)
+          },
+          () => {
+            if (!controller.signal.aborted) setSeparator('error')
+          },
+        )
       },
+      !rows && sheet.count >= 50000 ? 350 : 0,
     )
     return () => {
-      live = false
+      clearTimeout(timer)
+      controller.abort()
     }
   }, [editable, sheet, column, rows])
   const makeList = React.useContext(MakeList)

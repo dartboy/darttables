@@ -139,3 +139,40 @@ test('SQLite and in-memory sorts agree on numeric values, stable ties and blanks
     )
   }
 })
+
+test('cursor pages preserve exact SQLite ordering, blanks, selections and search', () => {
+  for (const s of [
+    sheet,
+    { ...sheet, columnFilters: { 0: filter([], ['absent', 'AAA']), 1: filter([], ['02'], true) } },
+  ]) {
+    for (const search of ['', 'A', ['', 'ABC', 'absent', 'Été']]) {
+      const full = run(s, [0, search])
+      const result = []
+      for (let i = 0; i < full.length; i++) {
+        const next = run(s, [0, search, 1, result.at(-1)?.[0]])
+        result.push(...next)
+      }
+      assert.deepEqual(result, full)
+      assert.deepEqual(run(s, [0, search, 1, result.at(-1)?.[0]]), [])
+    }
+  }
+})
+
+test('plain indexed pages seek without a temporary grouping tree', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec('CREATE TABLE rows(c0 TEXT); CREATE INDEX ix ON rows(c0)')
+    for (const search of ['', ['abc', 'xyz']]) {
+      const { sql, args } = distinctQuery(sheet, 0, search, 201, 'AAA')
+      const plan = db
+        .prepare('EXPLAIN QUERY PLAN ' + sql)
+        .all(...args)
+        .map((r) => r.detail)
+        .join(' ')
+      assert.match(plan, /SEARCH rows USING COVERING INDEX/)
+      assert.doesNotMatch(plan, /TEMP B-TREE/)
+    }
+  } finally {
+    db.close()
+  }
+})

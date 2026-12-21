@@ -78,23 +78,41 @@ export function valueSource(sheet, i) {
     ? 'SELECT b.value AS v FROM rows, ' + badges(col) + ' b'
     : 'SELECT ' + col + ' AS v FROM rows'
 }
-export function distinctQuery(sheet, i, search, limit) {
+export function distinctQuery(sheet, i, search, limit, after) {
   const { where, args, checks } = view(sheet, i)
-  const source = valueSource(sheet, i)
-  // Retain explicit choices that have no remaining matches under other filters.
-  const sql =
-    'WITH available AS (' +
-    source +
-    where +
-    '), counts AS (' +
-    'SELECT v, count(*) AS n FROM available GROUP BY v UNION ALL SELECT value,0 FROM json_each(?)) ' +
-    'SELECT v,sum(n) FROM counts ' +
-    (search.length ? 'WHERE filter_match(?,v) ' : '') +
-    'GROUP BY v ORDER BY v LIMIT ?'
-  args.push(JSON.stringify(sheet.columnFilters?.[i]?.values || []))
-  if (search.length) args.push(checks.push(searchTest(search)) - 1)
+  const selected = sheet.columnFilters?.[i]?.values || []
+  const constraints = []
+  if (after != null) {
+    constraints.push('v > ?')
+    args.push(after)
+  }
+  if (Array.isArray(search) && search.length) {
+    constraints.push('v IN (SELECT value FROM json_each(?))')
+    args.push(JSON.stringify(search))
+  }
+  let source = valueSource(sheet, i) + where
+  if (constraints.length) source += (where ? ' AND ' : ' WHERE ') + constraints.join(' AND ')
+  let sql = 'SELECT v,count(*) AS n FROM (' + source + ') GROUP BY v'
+  // Test substrings once per group, preserving JavaScript Unicode case handling.
+  if (typeof search === 'string' && search.length) {
+    sql += ' HAVING filter_match(?,v)'
+    args.push(checks.push(searchTest(search)) - 1)
+  }
+  if (selected.length) {
+    // Adding missing choices can only push existing groups later in the page.
+    // Bound the merge even when there are millions of indexed groups.
+    const keep = search.length ? selected.filter(searchTest(search)) : selected
+    sql =
+      'SELECT v,sum(n) FROM (SELECT * FROM (' +
+      sql +
+      ' ORDER BY v LIMIT ?) UNION ALL SELECT value,0 FROM json_each(?)' +
+      (after != null ? ' WHERE value > ?' : '') +
+      ') GROUP BY v'
+    args.push(limit ?? -1, JSON.stringify(keep))
+    if (after != null) args.push(after)
+  }
   args.push(limit ?? -1)
-  return { sql, args, checks }
+  return { sql: sql + ' ORDER BY v LIMIT ?', args, checks }
 }
 export function joinSQL(left, right, a, b, kind) {
   const select = (s, p) => s.columns.map((_, i) => p + '.' + field(i, s))

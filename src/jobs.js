@@ -143,7 +143,7 @@ export function job(request, onProgress, signal) {
     let abort
     return new Promise((resolve, reject) => {
       abort = () => reject(signal.reason)
-      signal?.addEventListener('abort', abort, { once: true })
+      if (heavy) signal?.addEventListener('abort', abort, { once: true })
       if (heavy && !independent) cancel = () => reject(Error('Cancelled'))
       worker.onmessage = ({ data }) => {
         if (data.staging) return staging.push(data.staging)
@@ -181,11 +181,16 @@ export function job(request, onProgress, signal) {
         throw error
       })
   }
+  // Cancel queued lookups only. A running viewer must retain its locks until
+  // SQLite closes the connection and the shared worker can accept another job.
+  const pending = ['values', 'separator'].includes(request.action) && signal ? { signal } : {}
   function lock(keys) {
-    return keys.length ? navigator.locks.request('db-' + keys[0], () => lock(keys.slice(1))) : launch()
+    return keys.length
+      ? navigator.locks.request('db-' + keys[0], pending, () => lock(keys.slice(1)))
+      : launch()
   }
   const task = () =>
-    navigator.locks.request('maintenance', { mode: 'shared' }, () =>
+    navigator.locks.request('maintenance', { mode: 'shared', ...pending }, () =>
       lock([...new Set([...ids, ...(heavy ? [] : ['viewer'])])]),
     )
   if (!heavy || independent) return task()

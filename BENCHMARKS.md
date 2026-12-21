@@ -69,3 +69,24 @@ Local runs on an Apple M2 with headless Chrome 159 used fresh profiles and synth
 | Workbook XLSX, 9.92 MB | 960, 745, 408 | 2,024, 1,841, 1,259 |
 
 Before the change the same single CSV showed its first cells after 4,337 ms in one run. XLSX already had an early view. These samples show time to first data on this machine. They do not establish a speedup for full imports or a guarantee for other files.
+
+## CSV filter popup
+
+Run `npm run bench:filters` with Node 24 and desktop Chrome. The script builds the production app, generates a 1,000,000,024-byte CSV in chunks and imports it into a temporary Chrome profile. Set `FILTER_ROWS=100000` for a quick check. The default 10 million rows cycle through 20 statuses and have sequential zero-padded unique codes plus an 85-character description. Timing starts at the Filter button click, search input event or Show more click and ends on an animation frame with the expected checkbox in the DOM. The script checks the status count and second page size. Reloading discards the worker cache and retains the database.
+
+Headless Chrome 159 on macOS, in milliseconds. Each column represents one run. The final build also bounds the merge for previously selected choices. The baseline used the same harness on commit `ec33a7e`. These are illustrative observations, not statistically stable estimates. Other local browser tests or imports overlapped parts of the runs.
+
+| Operation | Baseline | Initial optimization | Final build |
+| --- | ---: | ---: | ---: |
+| First status popup | 4,957 | 27 | 25 |
+| Reopen status | 4,507 | 26 | 24 |
+| Search for S17 including debounce | 9,777 | 11 | 7 |
+| First code popup including index construction | 6,959 | 3,261 | 3,561 |
+| Next 200 codes | 4,826 | 11 | 25 |
+| Reopen code | 6,528 | 29 | 23 |
+| Status after reload | 4,252 | 23 | 14 |
+| Code after reload | 6,561 | 28 | 27 |
+
+The first code popup missed the provisional two-second goal. Building a persistent index trades first-use time and disk space for subsequent reads. Cached opens and search met 50 ms, the reloaded indexed lookup met 200 ms and pagination met 100 ms. The stopwatch excludes CSV import, which now gathers counts for up to eight short, repetitive columns in files of at least 1 MB. Existing datasets can populate counts on their first unfiltered lookup. Filter combinations and substring searches over millions of distinct values may still scan large amounts of data.
+
+For datasets with at least 50,000 rows, the worker can retain up to 32 small count dictionaries and create up to two filter indexes. Index creation requires at least 256 distinct values in a 512-row sample, estimated growth at most 384 MiB per index and free quota above three times that estimate. These are per-dataset limits. A skipped index leaves the ordinary query available. The viewer cache separately retains at most 64 entries with an estimated 4 MiB total budget. Edits invalidate counts and cached pages transactionally. SQLite maintains indexes automatically.

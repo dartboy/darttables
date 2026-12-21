@@ -4,7 +4,8 @@ import { sortKey } from './filters.js'
 import { records } from './import.js'
 import init from '@sqlite.org/sqlite-wasm'
 import Papa from 'papaparse'
-import { field, labels, view, joinSQL, distinctQuery, valueSource } from './data.js'
+import { field, labels, view, joinSQL, valueSource } from './data.js'
+import { facetValues, importCounts, invalidateFacets } from './facets.js'
 let sqlite, db
 const pools = new Map()
 async function pool(id) {
@@ -53,6 +54,7 @@ async function ingest(file, rows, preview = false) {
   let sample = preview ? [] : null
   let columns,
     headers,
+    counts,
     stmt,
     count = 0
   run('pragma journal_mode=off;pragma synchronous=off')
@@ -65,6 +67,7 @@ async function ingest(file, rows, preview = false) {
         columns = labels(headers)
 
         schema(db, columns)
+        if (file?.size >= 1000000) counts = importCounts(columns.length)
         stmt = db.prepare('INSERT INTO rows VALUES (NULL,' + columns.map(() => '?').join(',') + ')')
       }
       db.transaction(() => {
@@ -77,6 +80,7 @@ async function ingest(file, rows, preview = false) {
               sample = null
             }
           }
+          counts?.add(row)
           stmt.bind(row).stepReset()
           count++
         }
@@ -84,6 +88,7 @@ async function ingest(file, rows, preview = false) {
       postMessage({ progress: count.toLocaleString() + ' rows', count })
     }
     if (!columns) throw Error('Empty file')
+    if (count >= 50000) counts?.save(query, run)
     if (sample) postMessage({ progress: 'Opening CSV', preview: { columns, rows: sample } })
     return { columns, headers, count }
   } finally {
@@ -137,6 +142,7 @@ function transformColumns({ sheet, operation, cols }, where, args) {
     run('DELETE FROM history WHERE applied=0')
     const step = JSON.stringify({ numbers: positions })
     run('INSERT INTO history VALUES(?,NULL,NULL,?,?,1)', [seq, step, step])
+    invalidateFacets(query, run)
     applyColumnEdits(seq, positions, false)
   })
 }
@@ -144,6 +150,7 @@ function edit({ sheet, action, rid, col, value, from, to }) {
   if (sheet.source) throw Error('This source is read only')
   let patch
   db.transaction(() => {
+    invalidateFacets(query, run)
     if (action === 'columns') {
       patch = arrange(sheet, from, to)
       const restore =
@@ -306,22 +313,17 @@ async function execute(m) {
         ') WHERE v NOT IN (SELECT value FROM json_each(?)) LIMIT 1',
       [JSON.stringify(m.values)],
     ).length
-  const { where, order, args, checks, sql } =
-    action === 'values' ? distinctQuery(sheet, m.column, m.search, m.limit) : view(sheet)
+  if (action === 'values') return facetValues(m, query, run, registerFilters)
+  const { where, order, args, checks } = view(sheet)
   registerFilters(checks)
   if (action === 'separator') {
     const name = field(m.column, sheet)
-    // Stop at the first hyphen. If an underscore appears first, only search the remaining rows.
-    const from = ' FROM rows' + where + (where ? ' AND ' : ' WHERE ')
-    const [first] = query(
-      `SELECT rid,instr(${name},'-')${from}(${name} GLOB '*[-_]*') ORDER BY rid LIMIT 1`,
-      args,
-    )
-    if (!first) return null
-    if (first[1]) return '-'
-    return query(`SELECT 1${from}rid>? AND instr(${name},'-') LIMIT 1`, [...args, first[0]]).length
-      ? '-'
-      : '_'
+    const [[last]] = query('SELECT max(rid) FROM rows')
+    const end = m.start + 250000
+    const from = ' FROM rows' + where + (where ? ' AND ' : ' WHERE ') + 'rid>? AND rid<=? AND '
+    const hit = (char) =>
+      query('SELECT 1' + from + 'instr(' + name + ',?) LIMIT 1', [...args, m.start, end, char]).length
+    return { last, end, value: hit('-') ? '-' : hit('_') ? '_' : null }
   }
   if (action === 'transform') return transformColumns(m, where, args)
   if (action === 'snapshot') {
@@ -336,7 +338,6 @@ async function execute(m) {
     )
     return { columns: sheet.columns, headers: sheet.headers, count: db.changes() }
   }
-  if (action === 'values') return query(sql, args)
   if (sheet.sort != null)
     db.createFunction('sort_key', (_, value) => sortKey(value, sheet.numericSort), {
       arity: 1,
