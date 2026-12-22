@@ -25,20 +25,25 @@ async function execute(request) {
     }
     const src = file || (await handle.getFile())
     if (src.size > 128e6) throw Error('Workbook exceeds 128 MB')
-    book = openBook(new Uint8Array(await src.arrayBuffer()), format)
-    book.ensure(book.first, format === 'xlsx' ? 100 : 60)
-    book.apply = editor(book)
-    book.apply(history, cursor)
+    async function decode() {
+      const opened = openBook(new Uint8Array(await src.arrayBuffer()), format)
+      opened.ensure(opened.first, format === 'xlsx' ? 100 : 60)
+      opened.apply = editor(opened)
+      opened.apply(history, cursor)
+      return opened
+    }
     if (file && handle) {
+      // Stage the original while decoding. Commit only after both operations succeed.
       const out = await handle.createWritable()
       try {
-        await out.write(file)
+        const [opened] = await Promise.all([decode(), out.write(file)])
         await out.close()
+        book = opened
       } catch (e) {
         await out.abort().catch(() => {})
         throw e
       }
-    }
+    } else book = await decode()
     return { first: book.first, sheets: book.sheets.map(({ name, hidden }) => ({ name, hidden })) }
   }
   if (action === 'previewSelection') {
