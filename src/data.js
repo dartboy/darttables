@@ -23,6 +23,10 @@ export function view(sheet, skip) {
   const clauses = [],
     args = [],
     checks = []
+  if (sheet.comparisonRows) {
+    clauses.push('rid IN (SELECT value FROM json_each(?))')
+    args.push(sheet.comparisonRows)
+  }
   if (sheet.repeated) clauses.push('rid IN (SELECT rid FROM repeated)')
   if (sheet.output && sheet.related) {
     const { column, value } = sheet.related

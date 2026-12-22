@@ -89,6 +89,7 @@ export function useRange(rows, count, columns, value, fail, { sheet, total = row
         sheet.desc,
         sheet.numericSort,
         sheet.filter,
+        sheet.comparisonRows,
         sheet.columnFilters,
         sheet.tableFilter,
         sheet.repeated,

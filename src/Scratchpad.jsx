@@ -230,8 +230,45 @@ function DownloadMenu({ sheet, perform }) {
     </Menu>
   )
 }
-function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks, close, opening }) {
+const statuses = ['missing', 'match', 'different']
+
+function comparisonRows(marks, width, selected) {
+  if (!selected?.length) return
+  const rows = []
+  for (let i = 0; i < marks?.length; i += width) {
+    for (let j = 0; j < width; j++) {
+      if (selected.includes(marks[i + j])) {
+        rows.push(i / width + 1)
+        break
+      }
+    }
+  }
+  return JSON.stringify(rows)
+}
+
+function Pane({
+  index,
+  sheet: source,
+  selected,
+  toggle,
+  api,
+  second,
+  mode,
+  onContentWidth,
+  editing,
+  marks,
+  close,
+  opening,
+}) {
   const { modify, fail, workbook, perform } = api
+  const comparison = React.useMemo(
+    () => comparisonRows(marks, source.columns.length, selected),
+    [marks, source.columns.length, selected],
+  )
+  const sheet = React.useMemo(
+    () => (comparison ? { ...source, comparisonRows: comparison } : source),
+    [source, comparison],
+  )
   const [grid, show] = useState()
   // Keep the last preview until the saved table's first page is ready.
   const initial = React.useRef(opening)
@@ -284,7 +321,7 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
   // Keep the loaded rows visible while the same input slides into its solo position.
   const moving = mode === 'single' && grid?.mode !== mode && grid?.sheet.id === sheet.id
   const open = (
-    <button onClick={() => workbook(sheet)}>
+    <button onClick={() => workbook(source)}>
       Open in Workbook <ArrowUpRight size={14} />
     </button>
   )
@@ -403,9 +440,25 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
             <FilterTools {...{ sheet, change }} showEditor={false} />
             {mode === 'tables' && !index && (
               <div className="table-legend">
-                <span data-status="match">Match</span>
-                <span data-status="different">Different</span>
-                <span data-status="missing">Missing</span>
+                {[1, 2, 0].map((code) => {
+                  const status = statuses[code]
+                  const label = status[0].toUpperCase() + status.slice(1)
+                  return toggle ? (
+                    <button
+                      key={status}
+                      data-status={status}
+                      aria-pressed={selected.includes(code)}
+                      disabled={!marks}
+                      onClick={() => toggle(code)}
+                    >
+                      {label}
+                    </button>
+                  ) : (
+                    <span key={status} data-status={status}>
+                      {label}
+                    </span>
+                  )
+                })}
               </div>
             )}
             <div className="scratch-menus">
@@ -447,7 +500,7 @@ function Pane({ index, sheet, api, second, mode, onContentWidth, editing, marks,
           cellStatus={
             marks
               ? (rid, col) => {
-                  return ['missing', 'match', 'different'][marks[(rid - 1) * sheet.columns.length + col]]
+                  return statuses[marks[(rid - 1) * sheet.columns.length + col]]
                 }
               : undefined
           }
@@ -505,6 +558,16 @@ function Tables({ api }) {
   const tables = api.entry.tables
   const table = tables[0].columns.length > 1 || tables.length === 2
   const marks = useTableComparison(tables, api.fail)
+  const [selected, setSelected] = useState([])
+  function toggle(code) {
+    setSelected((old) => (old.includes(code) ? old.filter((item) => item !== code) : [...old, code]))
+    tables.forEach((sheet, i) => {
+      if (sheet.offset) api.change(i, { offset: 0 })
+    })
+  }
+  useEffect(() => {
+    if (tables.length !== 2) setSelected([])
+  }, [tables.length])
   let mode = 'single'
   if (target !== null) mode = table ? 'table-pair' : 'pair'
   else if (tables.length > 1) mode = table ? 'tables' : 'compare'
@@ -649,6 +712,8 @@ function Tables({ api }) {
         close={target === null ? closePane : null}
         index={i}
         marks={mode === 'tables' ? marks?.[i] : null}
+        selected={mode === 'tables' ? selected : undefined}
+        toggle={toggle}
         sheet={tables[i]}
         onContentWidth={table && !offer ? undefined : setListWidth}
         {...{ api, second, mode, editing }}

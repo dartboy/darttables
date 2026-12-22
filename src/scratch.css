@@ -471,7 +471,12 @@
   gap: 4px;
   font-size: var(--size-small);
 }
-.table-legend span {
+.table-legend button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px currentColor;
+  color: var(--text);
+}
+.table-legend [data-status] {
+  border: none;
   padding: 3px 8px;
   border-radius: 6px;
 }

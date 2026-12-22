@@ -396,6 +396,35 @@ await browserTest('dist', async (p) => {
     await click('Compare tables')
     assert.equal(await p.getByLabel('First matching column').inputValue(), '0')
     await click('Cancel', p.locator('.scratch-second'))
+    await paste('1\tApple\n2\tPear\n3\tPlum')
+    await wait('3 rows · 2 columns')
+    await click('Compare tables')
+    await paste('1\tApple\n2\tPeach\n4\tGrape', '.scratch-second textarea')
+    const pill = (name) => top.getByRole('button', { name, exact: true })
+    async function checkRows(left, right) {
+      for (const [pane, ids] of [
+        [top, left],
+        [bottom, right],
+      ]) {
+        await pane
+          .locator('tbody tr')
+          .nth(ids.length - 1)
+          .waitFor()
+        assert.deepEqual(await pane.locator('tbody tr td:nth-child(2)').allTextContents(), ids)
+      }
+    }
+    await pill('Different').click()
+    await checkRows(['2'], ['2'])
+    await pill('Missing').click()
+    await checkRows(['2', '3'], ['2', '4'])
+    await pill('Different').click()
+    await checkRows(['3'], ['4'])
+    await pill('Missing').click()
+    await checkRows(['1', '2', '3'], ['1', '2', '4'])
+    await pill('Match').click()
+    await checkRows(['1', '2'], ['1', '2'])
+    await click('Close second table')
+    await p.locator('.table-offer').waitFor()
     const narrow = '1\tApple\t3\tS\tYes\tRed'
     const wide = '1\tA much longer product name\t3\tS\tYes\tRed\tG\tH\tI\tJ\tK'
     for (const [first, second] of [

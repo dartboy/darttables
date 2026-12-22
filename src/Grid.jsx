@@ -32,6 +32,7 @@ export default function Grid({
     sheet.desc,
     sheet.numericSort,
     sheet.filter,
+    sheet.comparisonRows,
     sheet.columnFilters,
     sheet.tableFilter,
     grid.rows.map((row) => row[0]),

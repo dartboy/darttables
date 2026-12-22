@@ -211,6 +211,7 @@ function Checklist({ sheet, column, rows, draft, update, setBusy }) {
       !sheet.tableFilter?.length &&
       !sheet.related &&
       !sheet.filter &&
+      !sheet.comparisonRows &&
       !Object.keys(sheet.columnFilters || {}).some((k) => Number(k) !== column)
     ) {
       update({ exclude: true, values: [] })

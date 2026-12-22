@@ -103,6 +103,7 @@ export async function facetValues(m, query, run, register) {
     sheet.columns,
     sheet.columnOrder,
     sheet.filter,
+    sheet.comparisonRows,
     sheet.columnFilters,
     sheet.tableFilter,
     sheet.flags,
