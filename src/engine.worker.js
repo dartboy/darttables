@@ -79,7 +79,7 @@ async function ingest(file, rows, preview = false) {
           if (sample) {
             sample.push(row)
             if (sample.length === 100) {
-              postMessage({ progress: 'Opening CSV', preview: { columns, rows: sample } })
+              postMessage({ progress: 'Opening table', preview: { columns, rows: sample } })
               sample = null
             }
           }
@@ -92,7 +92,7 @@ async function ingest(file, rows, preview = false) {
     }
     if (!columns) throw Error('Empty file')
     if (count >= 50000) counts?.save(query, run)
-    if (sample) postMessage({ progress: 'Opening CSV', preview: { columns, rows: sample } })
+    if (sample) postMessage({ progress: 'Opening table', preview: { columns, rows: sample } })
     return { columns, headers, count }
   } finally {
     stmt?.finalize()
