@@ -73,9 +73,8 @@ export function useImports({ page, navigation, update, openDocument, fail, keepB
           api.newSource = source
           keepBook(book, api, watching(id))
         } else {
-          const preview = show && /\.csv$/i.test(file.name)
           const meta = await job(
-            { action: 'import', target: id, file, preview },
+            { action: 'import', target: id, file, preview: show },
             (_, count, data) => {
               if (data) sample = csvPreview(id, file, data)
               if (sample) sample = { ...sample, count: count ?? sample.count }
