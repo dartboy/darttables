@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pinState, sourceChange, runFile } from '../src/workflowState.js'
+import { pinState, sourceChange, runFile, workflowSourceTasks } from '../src/workflowState.js'
 import { parseInputs, pasteValues } from '../src/validate.js'
 
 test('pin first five successful installations, never refill or reset manual choices', () => {
@@ -48,4 +48,27 @@ test('paste options are independent and keep first spelling', () => {
   assert.deepEqual(pasteValues(field, 'A-1 A_1 bad'), { items: ['A-1'], invalid: ['bad'], unique: 1 })
   assert.deepEqual(parseInputs([field], { x: 'A_1 A-1 bad' }).x, ['A_1'])
   assert.throws(() => parseInputs([field], { x: 'bad' }), /required/)
+})
+
+test('pending source imports reserve shared roles and all links to a replacement', () => {
+  const state = {
+    catalog: {
+      owner: { id: 'owner', sources: { first: {} } },
+      other: {
+        id: 'other',
+        sources: { shared: { share: { workflow: 'owner', source: 'first' } }, independent: {}, linked: {} },
+      },
+    },
+    bindings: { other: { linked: 'old', independent: 'different' } },
+  }
+  const task = { id: 'pending', assignment: { file: 'owner', role: 'first' } }
+  const replacement = { id: 'new', assignment: { file: 'third', role: 'x', replace: 'old' } }
+  const pending = workflowSourceTasks(state, 'other', [task, replacement, { id: 'workbook' }])
+  assert.deepEqual(
+    [...pending],
+    [
+      ['shared', task],
+      ['linked', replacement],
+    ],
+  )
 })

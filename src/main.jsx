@@ -20,7 +20,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalSto
 import { createRoot } from 'react-dom/client'
 import { appendRun, job, read, retireComparison, save, stop } from './jobs.js'
 import Workflows, { PinSettings, WorkflowActions } from './Workflows.jsx'
-import { pinState, linkedRoles } from './workflowState.js'
+import { pinState, linkedRoles, workflowSourceTasks } from './workflowState.js'
 import About from './About.jsx'
 import Brand from './Brand.jsx'
 import './style.css'
@@ -123,8 +123,6 @@ function App({ initial }) {
     fail,
     keepBook,
   })
-  const sourceTask = tasks.find((t) => t.assignment?.file === page)
-  const sourceProgress = sourceTask && { ...sourceTask.assignment, count: sourceTask.count }
   useEffect(() => {
     for (const id of fresh.current.keys()) {
       const item = books.find((b) => b.id === id && !b.closed)
@@ -279,6 +277,8 @@ function App({ initial }) {
   // Preserve unsaved form inputs when a paste temporarily takes over the page.
   const formRoute = page === 'Scratchpad' ? scratch.origin : route
   const formPage = formRoute?.page
+  const sourceTasks = workflowSourceTasks(state, formPage, tasks)
+  const workflowImports = tasks.some((t) => t.assignment)
   function navItem(name, label = name) {
     const Icon = sidebarIcon(name, state.workflowIcons?.[name])
     return (
@@ -369,7 +369,8 @@ function App({ initial }) {
                   <span className="tools import-progress" key={task.id || 'compare' + index}>
                     {(!preview || task.preview !== preview) && (
                       <span title={task.file.name}>
-                        {task.file.name} · {task.count ? task.count.toLocaleString() + ' rows' : 'Opening…'}
+                        {task.file.name} ·{' '}
+                        {task.count ? task.count.toLocaleString() + ' rows' : task.status || 'Opening…'}
                       </span>
                     )}
                     <button aria-label={'Cancel import of ' + task.file.name} onClick={task.cancel}>
@@ -683,10 +684,11 @@ function App({ initial }) {
                   route: formRoute,
                   navigate,
                   fail,
-                  busy: busy || !!sourceTask,
+                  busy: busy || sourceTasks.size > 0 || (formPage === 'Custom Workflows' && workflowImports),
+                  uploadBusy: !!busy,
                   importFiles,
                   sourceDrop,
-                  sourceProgress,
+                  sourceTasks,
                 }}
               />
             )}
@@ -702,7 +704,7 @@ function App({ initial }) {
                 </button>
                 <button onClick={() => go('Sources')}>Manage sources</button>
               </div>
-              <PinSettings {...{ state, update, busy }} />
+              <PinSettings {...{ state, update, busy, tasks }} />
               <h3>Appearance</h3>
               <label className="theme">
                 Dark mode

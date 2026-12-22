@@ -4,10 +4,85 @@ import { job } from './jobs.js'
 import { csvPreview } from './Preview.jsx'
 import { sourceChange } from './workflowState.js'
 
+// Only workflow assignments share these slots. Reserve a slot through cleanup,
+// including the time a workbook is waiting for a worksheet selection.
+function sourceQueue() {
+  let running = 0
+  const waiting = new Set()
+  function release() {
+    running--
+    waiting.values().next().value?.()
+  }
+  return (signal) =>
+    new Promise((resolve, reject) => {
+      function start() {
+        waiting.delete(start)
+        signal.removeEventListener('abort', cancel)
+        running++
+        resolve(release)
+      }
+      function cancel() {
+        waiting.delete(start)
+        reject(signal.reason)
+      }
+      if (running < 2) start()
+      else {
+        waiting.add(start)
+        signal.addEventListener('abort', cancel, { once: true })
+      }
+    })
+}
+
+async function worksheet(file, id, signal, patch) {
+  const api = client()
+  const abort = () => api.close()
+  signal.addEventListener('abort', abort)
+  try {
+    const book = await api.request('open', {
+      file,
+      id,
+      temporary: true,
+      format: file.name.split('.').pop().toLowerCase(),
+    })
+    while (true) {
+      signal.throwIfAborted()
+      const args = await new Promise((resolve, reject) => {
+        const cancel = () => reject(signal.reason)
+        signal.addEventListener('abort', cancel, { once: true })
+        patch({
+          status: 'Select worksheet',
+          picker: {
+            api,
+            book,
+            onSelect(args) {
+              signal.removeEventListener('abort', cancel)
+              resolve(args)
+            },
+          },
+        })
+      })
+      signal.throwIfAborted()
+      patch({ status: 'Creating snapshot…', picker: null })
+      const { rows, stale } = await api.request('extract', args)
+      signal.throwIfAborted()
+      if (
+        !stale ||
+        confirm('Some formula results may be stale or missing. Include these cached results in the snapshot?')
+      )
+        return { rows, name: file.name + ' · ' + book.sheets[args.i].name }
+    }
+  } finally {
+    signal.removeEventListener('abort', abort)
+    api.close()
+  }
+}
+
 // The selected preview is local until its database is complete. Never store an
 // unfinished table as the workspace's active document.
 export function useImports({ page, navigation, update, openDocument, fail, keepBook }) {
   const [tasks, setTasks] = useState([])
+  const acquire = useRef(null)
+  if (!acquire.current) acquire.current = sourceQueue()
   const selected = useRef(null)
   const [handoff, setHandoff] = useState(null)
   const [focus, setFocus] = useState(null)
@@ -43,23 +118,41 @@ export function useImports({ page, navigation, update, openDocument, fail, keepB
       )
         select(id)
       previous = id
-      const task = { id, file, assignment, source, cancel, count: 0 }
+      const task = {
+        id,
+        file,
+        assignment,
+        source,
+        cancel,
+        count: 0,
+        needsWorksheet: spreadsheet && !!assignment,
+        status: assignment ? 'Queued' : null,
+      }
       setTasks((all) => [...all, task])
       function patch(values) {
         setTasks((all) => all.map((t) => (t.id === id ? { ...t, ...values } : t)))
       }
-      let sample,
+      let release,
+        sample,
         api,
         started = false,
         committed = false
       try {
+        if (assignment) {
+          release = await acquire.current(signal)
+          signal.throwIfAborted()
+          patch({ status: spreadsheet ? 'Opening workbook…' : 'Loading…' })
+        }
         if (!/\.(csv|tsv|xlsx|ods)$/i.test(file.name)) throw Error('Choose CSV, TSV, XLSX or ODS files.')
         await navigator.storage.persist()
         const { usage, quota } = await navigator.storage.estimate()
         signal.throwIfAborted()
         if (quota - usage < file.size) throw Error('Insufficient local storage')
+        const snapshot = spreadsheet && assignment ? await worksheet(file, id, signal, patch) : null
+        signal.throwIfAborted()
+        if (snapshot) patch({ needsWorksheet: false })
         started = true
-        if (spreadsheet) {
+        if (spreadsheet && !assignment) {
           api = client()
           const format = file.name.split('.').pop().toLowerCase()
           const abort = () => api.close()
@@ -74,7 +167,12 @@ export function useImports({ page, navigation, update, openDocument, fail, keepB
           keepBook(book, api, watching(id))
         } else {
           const meta = await job(
-            { action: 'import', target: id, file, preview: show },
+            {
+              action: 'import',
+              target: id,
+              ...(snapshot ? { rows: snapshot.rows } : { file }),
+              preview: show,
+            },
             (_, count, data) => {
               if (data) sample = csvPreview(id, file, data)
               if (sample) sample = { ...sample, count: count ?? sample.count }
@@ -87,7 +185,7 @@ export function useImports({ page, navigation, update, openDocument, fail, keepB
             ...meta,
             bytes: file.size,
             id,
-            name: file.name,
+            name: snapshot?.name ?? file.name,
             source,
             closed: source,
             imported: Date.now(),
@@ -108,7 +206,7 @@ export function useImports({ page, navigation, update, openDocument, fail, keepB
       } catch (e) {
         if (started && !committed) {
           api?.close()
-          if (spreadsheet) {
+          if (spreadsheet && !assignment) {
             await navigator.storage
               .getDirectory()
               .then((root) => root.getDirectoryHandle('tables'))
@@ -122,6 +220,8 @@ export function useImports({ page, navigation, update, openDocument, fail, keepB
           remove(id)
           if (!signal.aborted) fail(file.name + ' · ' + e.message)
         }
+      } finally {
+        release?.()
       }
     }
   }

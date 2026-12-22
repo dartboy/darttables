@@ -36,6 +36,22 @@ export function assignSource(state, file, role, id) {
   })
 }
 
+// Resolve pending assignments through the same sharing graph as committed
+// sheets. Even two still-empty roles may refer to the same source.
+export function workflowSourceTasks(state, file, tasks) {
+  const pending = new Map()
+  for (const task of tasks) {
+    if (!task.assignment) continue
+    const { file: owner, role, replace } = task.assignment
+    const links = sharedBindings(state.catalog, { [owner]: { [role]: task.id } })
+    for (const key of Object.keys(links[file] || {})) pending.set(key, task)
+    if (replace)
+      for (const [key, id] of Object.entries(state.bindings?.[file] || {}))
+        if (id === replace) pending.set(key, task)
+  }
+  return pending
+}
+
 export function sourceChange(state, sheet, { file, role, replace }) {
   if (!replace)
     return { sheets: [...state.sheets, sheet], bindings: assignSource(state, file, role, sheet.id) }

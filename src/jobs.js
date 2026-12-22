@@ -107,9 +107,9 @@ export function stop() {
 export function job(request, onProgress, signal) {
   const independent =
     !!signal &&
-    request.file &&
     request.target &&
-    (request.action === 'import' || (request.action === 'scratch' && request.op === 'file'))
+    ((request.action === 'import' && (request.file || request.rows)) ||
+      (request.action === 'scratch' && request.op === 'file' && request.file))
   const heavy = [
     'snapshot',
     'scratch',
@@ -190,7 +190,8 @@ export function job(request, onProgress, signal) {
   }
   // Web Locks cancel queued lookups. A running viewer must retain its locks until
   // SQLite closes the connection and the shared worker can accept another job.
-  const pending = ['values', 'separator'].includes(request.action) && signal ? { signal } : {}
+  const pending =
+    independent || (['values', 'separator'].includes(request.action) && signal) ? { signal } : {}
   function lock(keys) {
     return keys.length
       ? navigator.locks.request('db-' + keys[0], pending, () => lock(keys.slice(1)))

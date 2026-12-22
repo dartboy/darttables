@@ -30,7 +30,19 @@ function Scope({ sheet }) {
   )
 }
 
-export function PairedSources({ rows, state, update, perform, file, busy, importFiles, sourceDrop, setup }) {
+export function PairedSources({
+  rows,
+  state,
+  update,
+  perform,
+  file,
+  busy,
+  uploadBusy,
+  sourceTasks,
+  importFiles,
+  sourceDrop,
+  setup,
+}) {
   const [a, b] = setup.roles.map((k) => rows.find((r) => r.role === k))
   const x = a.sheet,
     y = b.sheet
@@ -42,11 +54,12 @@ export function PairedSources({ rows, state, update, perform, file, busy, import
     update((s) => ({ bindings: { ...s.bindings, [file]: { [a.role]: first?.id, [b.role]: second?.id } } }))
   }
   function upload(role, input) {
-    if (input && !busy) importFiles([input], true, { file, role })
+    if (input && !uploadBusy && !sourceTasks.has(role)) importFiles([input], true, { file, role })
   }
   React.useLayoutEffect(() => {
     sourceDrop.current = (e) => {
-      const role = e.target.closest('[data-slot]')?.dataset.slot || (!x ? a.role : b.role)
+      const role =
+        e.target.closest('[data-slot]')?.dataset.slot || (!x && !sourceTasks.has(a.role) ? a.role : b.role)
       const files = e.dataTransfer.files
       if (files.length !== 1 || !/[.](csv|tsv)$/i.test(files[0].name))
         return perform('Import', () => {
@@ -59,6 +72,7 @@ export function PairedSources({ rows, state, update, perform, file, busy, import
     }
   })
   function slot({ role, label, sheet }) {
+    const task = sourceTasks.get(role)
     return (
       <div className="paired-slot" data-slot={role}>
         <strong>{label}</strong>
@@ -89,19 +103,28 @@ export function PairedSources({ rows, state, update, perform, file, busy, import
             : 'Drop a CSV here'}
         </span>
         {sheet && <Scope sheet={sheet} />}
-        <label className="wf-upload">
-          {sheet ? 'Add new file' : 'Choose file'}
-          <input
-            aria-label={'Upload ' + label}
-            type="file"
-            accept=".csv,.tsv"
-            disabled={!!busy}
-            onChange={(e) => {
-              upload(role, e.target.files[0])
-              e.target.value = ''
-            }}
-          />
-        </label>
+        {task ? (
+          <span>
+            {task.file.name} · {task.status} {task.count.toLocaleString()}{' '}
+            <button aria-label={'Cancel import for ' + label} onClick={task.cancel}>
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <label className="wf-upload">
+            {sheet ? 'Add new file' : 'Choose file'}
+            <input
+              aria-label={'Upload ' + label}
+              type="file"
+              accept=".csv,.tsv"
+              disabled={uploadBusy}
+              onChange={(e) => {
+                upload(role, e.target.files[0])
+                e.target.value = ''
+              }}
+            />
+          </label>
+        )}
       </div>
     )
   }

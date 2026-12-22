@@ -32,7 +32,7 @@ export function WorkflowActions({ state, update, file }) {
     </>
   )
 }
-export function PinSettings({ state, update, busy }) {
+export function PinSettings({ state, update, busy, tasks }) {
   const { installed, pins } = state
   const [forgetting, setForgetting] = useState(false)
   async function forget(file, name) {
@@ -114,7 +114,7 @@ export function PinSettings({ state, update, busy }) {
                 className="wf-forget"
                 title="forget workflow"
                 aria-label={'Forget workflow ' + name}
-                disabled={!!busy || forgetting}
+                disabled={!!busy || forgetting || tasks.some((t) => t.assignment?.file === file)}
                 onClick={() => forget(file, name)}
               >
                 <Trash2 size={16} aria-hidden="true" />

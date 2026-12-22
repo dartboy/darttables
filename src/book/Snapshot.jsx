@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { job } from '../jobs.js'
 import { letter } from './core.js'
-export default function Snapshot({ api, book, i, sel, source, close, perform, add, go, onSnapshot }) {
+export default function Snapshot({ api, book, i, sel, source, close, perform, add, go, onSelect }) {
   const [index, setIndex] = useState(i)
   const [r, c, y, x] = sel,
     selected = r !== y || c !== x
@@ -50,6 +50,7 @@ export default function Snapshot({ api, book, i, sel, source, close, perform, ad
     }
   }, [index, area, header, raw, book.cursor, book.history])
   function create() {
+    if (onSelect) return onSelect(args)
     perform('Creating snapshot', async () => {
       const { rows, stale } = await api.request('extract', args)
       if (
@@ -71,16 +72,6 @@ export default function Snapshot({ api, book, i, sel, source, close, perform, ad
         source,
         closed: source,
         imported: Date.now(),
-      }
-      if (onSnapshot) {
-        try {
-          onSnapshot(sheet)
-        } catch (e) {
-          await job({ action: 'remove', sheet: { id } }).catch(() => {})
-          throw e
-        }
-        close()
-        return
       }
       close()
       add(sheet, !source)
