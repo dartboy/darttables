@@ -88,3 +88,67 @@ test('Preview batches retain complete records across split UTF-8 and quoted newl
   assert.ok(batches.length > 1)
   assert.deepEqual(batches.flat(), [['id', 'memo'], ...rows])
 })
+
+async function readTSV(text, preview = false) {
+  return (await Array.fromAsync(records(new Blob([text]), '\t', preview))).flat()
+}
+
+test('Raw TSV preserves literal quotes in titles, job credits and names', async () => {
+  const rows = [
+    ['id', 'value'],
+    ['1', '"Giliap"'],
+    ['2', '"Rome brûle" (Portrait de Shirley Clarke)'],
+    ['3', '"Picturized By", i.e., screenplay'],
+    ['4', '"Cowboy" Eddie Long'],
+    ['5', '["Self"]'],
+  ]
+  assert.deepEqual(await readTSV(rows.map((row) => row.join('\t')).join('\r\n')), rows)
+  assert.deepEqual(await readTSV('id\tvalue\n1\t"Giliap"\n'), rows.slice(0, 2))
+})
+
+test('TSV preview preserves literal quotes before a later malformed quote', async () => {
+  const text = 'id\tname\n1\t"Giliap"\n' + '2\tplain\n'.repeat(150000) + '3\t"Luna" Ashlee Searles'
+  const rows = await readTSV(text, true)
+  assert.equal(rows[1][1], '"Giliap"')
+  assert.equal(rows.at(-1)[1], '"Luna" Ashlee Searles')
+})
+
+test('Spreadsheet TSV supports quoted headers, embedded tabs, newlines and escaped quotes', async () => {
+  const expected = [
+    ['id', 'text'],
+    ['1', 'a\tb'],
+    ['2', 'say "hi"'],
+    ['3', 'two\nlines'],
+  ]
+  const body = '1\t"a\tb"\r\n2\t"say ""hi"""\r\n3\t"two\nlines"\r\n'
+  for (const header of ['id\ttext', '"id"\t"text"']) {
+    assert.deepEqual(await readTSV(header + '\r\n' + body), expected)
+  }
+  assert.deepEqual(await readTSV('"id"\t"text"\n"1"\t"plain"'), [expected[0], ['1', 'plain']])
+  assert.deepEqual(await readTSV('id\ttext\n2\t"say ""hi"""'), [expected[0], expected[2]])
+})
+
+test('Spreadsheet TSV keeps a multiline field across streaming boundaries', async () => {
+  const value = 'a'.repeat(1100000) + '\nmore'
+  assert.deepEqual(await readTSV('id\ttext\n1\t"' + value + '"\n', true), [
+    ['id', 'text'],
+    ['1', value],
+  ])
+})
+
+test('CSV still rejects a malformed trailing quote', async () => {
+  await assert.rejects(
+    Array.fromAsync(records(new Blob(['id,name\n1,"Cowboy" Eddie Long\n']), ',')),
+    /Trailing quote/,
+  )
+})
+
+test('Later spreadsheet escaping does not change earlier literal values with a different batch size', async () => {
+  const text = 'id\tname\n1\t"Giliap"\n' + '2\tplain\n'.repeat(12000) + '3\t"a\tb"\n'
+  for (const preview of [true, false]) {
+    const rows = await readTSV(text, preview)
+    assert.equal(rows.length, 12003)
+    assert.equal(rows[1][1], '"Giliap"')
+    assert.deepEqual(rows.at(-1), ['3', 'a\tb'])
+  }
+})
